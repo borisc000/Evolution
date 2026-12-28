@@ -46,15 +46,13 @@ export function microscope(canvas: HTMLCanvasElement) {
   const backdrop = water(scene),
     flow = tracers(scene),
     flora = garden(scene)
-  const food = nutrients(scene),
-    drawActors = actors(scene)
+  const food = nutrients(scene)
   const lens = document.createElement('canvas')
   lens.id = 'lens'
   canvas.after(lens)
   const ctx = lens.getContext('2d')!
-  let frameTime = 0,
-    frames = 0,
-    quality = 1
+  const drawActors = actors(ctx)
+  let enhanced = false
   let width = 1,
     height = 1,
     ratio = 1,
@@ -74,7 +72,10 @@ export function microscope(canvas: HTMLCanvasElement) {
     width = canvas.clientWidth
     height = canvas.clientHeight
     ratio = Math.min(devicePixelRatio, 1.65, Math.sqrt(3400000 / (width * height)))
-    renderer.setPixelRatio(ratio * quality)
+    // Original is the full-resolution setting from 0.8. Never resize
+    // during a busy frame. Extra supersamples both optical layers.
+    if (enhanced) ratio *= 1.5
+    renderer.setPixelRatio(ratio)
     renderer.setSize(width, height, false)
     lens.width = width * ratio
     lens.height = height * ratio
@@ -91,7 +92,6 @@ export function microscope(canvas: HTMLCanvasElement) {
     )
   }
   function mark(w: World, pose: Poses, started: boolean) {
-    ctx.clearRect(0, 0, width, height)
     const c = w.player,
       cx = X(c.x),
       cy = Y(c.y)
@@ -262,31 +262,7 @@ export function microscope(canvas: HTMLCanvasElement) {
     camera.updateProjectionMatrix()
   }
 
-  // The precursor WebGL canvas contains only water and drifting tracers.
-  // The lens, cell, annotations and gameplay coordinates stay full size.
-  function adaptResolution(dt: number, backgroundOnly: boolean) {
-    if (dt > 0) {
-      frameTime += dt
-      frames++
-      if (frames === 45) {
-        const average = frameTime / frames
-        const next =
-          average > (backgroundOnly ? 0.033 : 0.047)
-            ? Math.max(0.75, quality - 0.125)
-            : average < 0.023
-              ? Math.min(1, quality + 0.125)
-              : quality
-        if (next !== quality) {
-          quality = next
-          renderer.setPixelRatio(ratio * quality)
-        }
-        frames = 0
-        frameTime = 0
-      }
-    }
-  }
   function renderEarly(game: Early | Tide, dt: number, observing: boolean) {
-    adaptResolution(dt, true)
     time += observing ? dt / 2 : dt
     const separating = game.stage === '1C' && !!game.symbiosis && game.fission > 0
     const target = observing ? (separating ? Math.min(1.79, closeUp) : closeUp) : magnification
@@ -313,7 +289,6 @@ export function microscope(canvas: HTMLCanvasElement) {
     observing: boolean,
     poseOverride?: CameraPose,
   ) {
-    if (started) adaptResolution(dt, false)
     const elapsed = observing ? dt * 0.5 : dt
     time += elapsed
     const damp = (target: number, current: number, k: number) =>
@@ -344,9 +319,14 @@ export function microscope(canvas: HTMLCanvasElement) {
     initial = false
     project(spanX, spanY)
     backdrop(x, y, spanX, spanY, time, w.lagoon?.passage)
-    flora(time, x, y, scope)
-    flow(w, elapsed, time, ratio * quality * scale, inFrame)
-    food(w, time, ratio * quality * scale, inFrame)
+    flora(time, x, y, scope, spanX, spanY)
+    flow(w, elapsed, time, ratio * scale, { x, y, halfW: spanX / 2 + 280, halfH: spanY / 2 + 280 })
+    food(w, time, ratio * scale, inFrame)
+    renderer.render(scene, camera)
+    ctx.clearRect(0, 0, width, height)
+    ctx.save()
+    ctx.translate(X(0), Y(0))
+    ctx.scale(scale, scale)
     const pose = drawActors(
       time,
       c,
@@ -355,7 +335,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       w.food,
       w.lagoon?.partner,
     )
-    renderer.render(scene, camera)
+    ctx.restore()
     mark(w, pose, started)
   }
   // Re-render each side at its own optical scale. Only the overlap
@@ -449,6 +429,10 @@ export function microscope(canvas: HTMLCanvasElement) {
       return () => {
         ;({ x, y, scale, zoom, scope, magnification, closeUp, initial, time } = prior)
       }
+    },
+    setEnhanced(high: boolean) {
+      enhanced = high
+      resize()
     },
     passage,
     render,

@@ -2,9 +2,19 @@
 
 Juego de evolución para navegador de escritorio, hecho con Three.js y TypeScript. La campaña empieza con partículas libres y termina cuando dos protistas emparentados cruzan una zona pobre y sobreviven al separarse.
 
-**[Descargar Evolution 0.8.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/vacuola.png)
+**[Descargar Evolution 0.9.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/vacuola.png)
 
 Guarda `Evolution.html` y ábrelo en un navegador de escritorio con WebGL 2 y aceleración gráfica. El juego incluye sus recursos en ese archivo y funciona sin conexión.
+
+## 0.9 · Rendimiento de la laguna
+
+Para probar la etapa final, pulsa **G** y elige la práctica de **1D**. Con **F3** puedes ver los cuadros por segundo y los milisegundos por cuadro. La versión web permite entrar directamente con `/?practice=1D&fps=1`. El contador usa el tiempo real entre cuadros, incluso al observar a media velocidad.
+
+En **Esc** puedes cambiar la resolución. **Original** conserva la resolución completa de la 0.8 y elimina la bajada automática durante las escenas exigentes. **Extra** dibuja un 50 % más de píxeles por eje y exige más a la GPU. Ambos modos usan la misma cantidad de partículas. Los ajustes se guardan por separado de la campaña.
+
+- Las corrientes y estelas de los 17.300 trazadores de la laguna se calculan en un Web Worker. Si el navegador bloquea el hilo auxiliar, el juego usa el mismo cálculo en el hilo principal.
+- La GPU anima las presas en grupo. Cada una conserva su membrana, 143 partículas internas y 42 en el flagelo. Las nubes reutilizan la lista de partículas cercanas para calcular densidad y fuerzas en el mismo cuadro.
+- El microscopio compone las células directamente sobre la laguna. Así evita transferir sus texturas completas a WebGL en cada actualización. Las colonias conservan su imagen original y la GPU omite las zonas transparentes entre las cadenas.
 
 ## 0.8 · Marea salina
 
@@ -238,9 +248,24 @@ npm run dev
 | `npm run preview` | Sirve el último build localmente |
 | `npm run portable` | Genera `portable/index.html`, un único archivo para abrir sin servidor |
 
-La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.8.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
+La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.9.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
 
 Para medir el coste gráfico, añade `?tracers=2000` o `?tracers=10000` a la URL. Cambia el número de trazadores ambientales de Three.js en toda la campaña. Los valores habituales son 4.500 en 0A–1C y 17.300 en 1D. Las partículas de soluto y los cálculos de concentración son independientes de este ajuste.
+
+### Comprobaciones de 0.9
+
+En Chromium sin conexión se probaron las transiciones, los controles, el modo de movimiento reducido y las dos rutas hasta la victoria. Con los mismos controles, los guardados de entrada a la laguna, digestión y travesía coincidieron en 0.8 y en 0.9 tanto con el hilo auxiliar activo como con este bloqueado.
+
+Las mediciones usan Chromium con SwiftShader en una ventana de 1920 × 1080. El área de juego ocupa 1500 × 1080 y el panel ocupa el resto. Para comparar a resolución constante se desactivó la reducción automática de la 0.8. Ambas versiones usaron 17.300 trazadores, los mismos guardados y la tecla E mantenida. Se promediaron dos series de 60 intervalos por escena y versión, invirtiendo el orden y descartando 12 cuadros iniciales por serie.
+
+| Escena de 1D | 0.8, ms por cuadro | 0.9, ms por cuadro | Reducción del tiempo |
+|---|---:|---:|---:|
+| Entrada a la laguna | 59,0 | 47,9 | 19 % |
+| Travesía con una pariente | 94,4 | 65,1 | 31 % |
+
+El tiempo medio que ocupó la función de animación en el hilo principal bajó de 17,0 a 10,6 ms al entrar y de 18,5 a 11,6 ms en la travesía. Esta medida excluye el trabajo asíncrono de los gráficos.
+
+SwiftShader procesa los gráficos por software. Estas cifras permiten comparar versiones en el mismo entorno. El objetivo de 60 FPS, que requiere unos 16,7 ms por cuadro, queda por verificar en una GPU física.
 
 ### Comprobaciones de 0.8
 
@@ -255,7 +280,7 @@ El piloto automático de `npm run pace` usa la semilla 43, actualiza la direcci�
 
 En Chromium sin conexión se completaron ambas expediciones, se repitió un intento fallido y se comprobó que la campaña conservaba exactamente el mismo guardado. Se verificaron las cinco transiciones de etapa y el cierre de la vesícula, el modo de movimiento reducido y la recuperación de 1.191 capturas de estado anteriores.
 
-En 0A–1C y en la expedición, el ajuste de resolución afecta al fondo de Three.js. Los textos, la célula y las partículas que representan recursos conservan su resolución. A 1920 × 1080 con SwiftShader se midieron 60 intervalos tras 107 cuadros de calentamiento. Con 2.000 y 10.000 trazadores, las medias fueron 38,1 y 41,1 ms en 0B y 42,2 y 41,9 ms en el Estuario. La prueba por software queda por debajo de 60 fps. El rendimiento con una GPU física queda por medir.
+En la 0.8, el ajuste automático de resolución en 0A–1C y en la expedición afectaba al fondo de Three.js. Los textos, la célula y las partículas que representan recursos conservan su resolución. A 1920 × 1080 con SwiftShader se midieron 60 intervalos tras 107 cuadros de calentamiento. Con 2.000 y 10.000 trazadores, las medias fueron 38,1 y 41,1 ms en 0B y 42,2 y 41,9 ms en el Estuario. La prueba por software queda por debajo de 60 fps. El rendimiento con una GPU física queda por medir.
 
 ### Comprobaciones de 0.7
 

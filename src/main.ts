@@ -45,6 +45,7 @@ import {
   type Journey,
   type Session,
 } from './campaign/index.ts'
+import { displaySettings } from './ui/performance.ts'
 import { microscope } from './render/stage.ts'
 import { interfaceLayer, type Page } from './ui/interface.ts'
 import { alternatives } from './ui/variants.ts'
@@ -70,6 +71,11 @@ function start() {
   const stage = microscope(canvas)
   const audio = effects()
   const query = new URLSearchParams(location.search)
+  const display = displaySettings(
+    (query.get('fps') ?? read('evolution.fps')) === '1',
+    read('evolution.quality') === '1',
+    stage.setEnhanced,
+  )
   const direct = query.get('expedition')
   let excursion: ReturnType<typeof expedition> | undefined
   const campaign = restoreJourney(read(campaignKey)) ?? newJourney()
@@ -114,6 +120,7 @@ function start() {
     clear()
     view = page
     ui.show(session, page)
+    if (page === 'pause') display.controls()
     if (page !== 'playing') save()
   }
   function sail(coast: Coast) {
@@ -231,6 +238,11 @@ function start() {
     if (view !== w.phase) show(w.phase)
   }
   function action(key: string) {
+    if (key === 'fps' || key === 'quality') {
+      display.toggle(key)
+      if (key === 'quality') drawn = false
+      return
+    }
     audio.unlock()
     const run = session.active,
       game = run.game
@@ -491,6 +503,11 @@ function start() {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const code = e.code,
       game = session.active.game
+    if (code === 'F3') {
+      e.preventDefault()
+      if (!e.repeat) action('fps')
+      return
+    }
     if (excursion) {
       if (code === 'KeyM' && !e.repeat) action('sound')
       else excursion.keydown(e)
@@ -760,6 +777,7 @@ function start() {
   function frame(now: number) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
+    display.frame(now, !document.hidden && (excursion ? excursion.inWater() : view === 'playing'))
     if (excursion) {
       excursion.frame(dt)
       boot.hidden = true

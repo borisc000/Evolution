@@ -8,31 +8,82 @@ import { rng } from './water.ts'
 
 type Context = CanvasRenderingContext2D
 const quad = new T.PlaneGeometry(1, 1)
-function plate(width: number, height: number, density: number) {
+function surfaceContext(width: number, height: number, density: number) {
   const surface = document.createElement('canvas')
   surface.width = width * density
   surface.height = height * density
   const ctx = surface.getContext('2d')!
   ctx.setTransform(density, 0, 0, density, surface.width / 2, surface.height / 2)
-  const map = new T.CanvasTexture(surface)
+  return ctx
+}
+
+function plate(width: number, height: number, density: number) {
+  const ctx = surfaceContext(width, height, density)
+  const map = new T.CanvasTexture(ctx.canvas)
   map.colorSpace = T.SRGBColorSpace
   return { ctx, map }
 }
 
-function plane(scene: T.Scene, map: T.Texture, width: number, height: number, order: number) {
+function plane(
+  scene: T.Scene,
+  map: T.Texture,
+  width: number,
+  height: number,
+  order: number,
+  geometry = quad,
+) {
   const mesh = new T.Mesh(
-    quad,
-    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, depthTest: false }),
+    geometry,
+    new T.MeshBasicMaterial({
+      map,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      alphaTest: 1e-8,
+    }),
   )
   mesh.renderOrder = order
   mesh.scale.set(width, height, 1)
   scene.add(mesh)
   return mesh
 }
+// A colony can span most of the screen, with large gaps between its
+// chains. Build one sparse mesh per static image instead of shading those
+// empty areas every frame. Keep the full texture, UVs and mipmaps. The
+// extra tile on all sides covers the bilinear and mip filter footprint.
+function colonyShape(c: Context) {
+  const n = c.canvas.width,
+    tile = 14,
+    side = n / tile
+  const occupied = new Uint8Array(side * side)
+  const pixels = c.getImageData(0, 0, n, n).data
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      if (!pixels[4 * (x + y * n) + 3]) continue
+      occupied[Math.floor(y / tile) * side + Math.floor(x / tile)] = 1
+    }
+  const shape = new T.PlaneGeometry(1, 1, side, side)
+  const triangles: number[] = []
+  for (let j = 0; j < side; j++)
+    for (let i = 0; i < side; i++) {
+      let keep = false
+      for (let y = Math.max(j - 1, 0); y <= Math.min(j + 1, side - 1); y++)
+        for (let x = Math.max(i - 1, 0); x <= Math.min(i + 1, side - 1); x++)
+          if (occupied[x + y * side]) keep = true
+      if (!keep) continue
+      const a = i + j * (side + 1),
+        b = a + side + 1
+      triangles.push(a, b, a + 1, b, b + 1, a + 1)
+    }
+  shape.setIndex(triangles)
+  return shape
+}
+
 type Specimen = Parameters<typeof drawSpecimen>[1]
 
 export function garden(scene: T.Scene) {
   const maps = new Map<string, T.CanvasTexture>()
+  const colonies = new Map<string, T.PlaneGeometry>()
   const rand = rng(37)
   const specimens: {
     mesh: ReturnType<typeof plane>
@@ -58,9 +109,10 @@ export function garden(scene: T.Scene) {
     if (!map) {
       const pic = plate(336, 336, kind === 'colony' ? 1 : 2)
       drawSpecimen(pic.ctx, kind, 42 + variant * 7)
+      if (kind === 'colony') colonies.set(key, colonyShape(pic.ctx))
       maps.set(key, (map = pic.map))
     }
-    const mesh = plane(scene, map, size, size, depth > 0.09 ? -20 : -10)
+    const mesh = plane(scene, map, size, size, depth > 0.09 ? -20 : -10, colonies.get(key))
     if (kind === 'filament') mesh.geometry = new T.PlaneGeometry(1, 1, 20, 1)
     specimens.push({ mesh, x, y, angle, opacity, spin: rand() - 0.5, depth })
   }
@@ -90,8 +142,14 @@ export function garden(scene: T.Scene) {
       bg ? 0.15 : 0.02 + rand() * 0.05,
     )
   }
-  return (time: number, x: number, y: number, scope: number) => {
+  return (time: number, x: number, y: number, scope: number, spanX: number, spanY: number) => {
     for (const s of specimens) {
+      // Conservative rotated radius plus drift and filament deformation.
+      const radius = s.mesh.scale.x * 0.76 + 16
+      s.mesh.visible =
+        Math.abs(s.x - x * (1 - s.depth)) <= spanX * 0.5 + radius &&
+        Math.abs(s.y - y * (1 - s.depth)) <= spanY * 0.5 + radius
+      if (!s.mesh.visible) continue
       const phase = time * (0.37 + s.spin * 0.28) + s.spin * 32
       const { mesh } = s
       mesh.material.opacity = s.opacity * (0.8 - scope * 0.5)
@@ -101,7 +159,7 @@ export function garden(scene: T.Scene) {
         0,
       )
       mesh.rotation.z = -s.angle + Math.sin(phase * 0.82) * 0.12
-      if (mesh.geometry === quad || Math.abs(s.x - x) > 1800 || Math.abs(s.y - y) > 1050) continue
+      if (mesh.geometry.parameters.widthSegments !== 20) continue
       // Flex the two sides of the filament together along its length.
       const p = mesh.geometry.attributes.position
       const uv = mesh.geometry.attributes.uv
@@ -116,7 +174,6 @@ export function garden(scene: T.Scene) {
 // Refresh transparent, animated textures only for in-view specimens.
 class LivingLayer {
   ctx: Context
-  mesh: ReturnType<typeof plane>
   lastFrame = -1
   id = -1
   cortex = new Cortex()
@@ -151,17 +208,23 @@ class LivingLayer {
   }
 
   constructor(
-    scene: T.Scene,
     readonly width: number,
     readonly height: number,
     detail: number,
-    order: number,
   ) {
-    const pic = plate(width, height, detail)
-    this.ctx = pic.ctx
-    pic.map.generateMipmaps = false
-    pic.map.minFilter = T.LinearFilter
-    this.mesh = plane(scene, pic.map, width, height, order)
+    this.ctx = surfaceContext(width, height, detail)
+  }
+
+  // Composite the original oversampled bitmap directly into the optical
+  // layer. A dynamic cell no longer needs a full WebGL texture upload.
+  paint(target: Context, x: number, y: number, angle: number, k: number, opacity = 1) {
+    target.save()
+    target.translate(x, y)
+    target.rotate(angle)
+    target.scale(k, k)
+    target.globalAlpha = opacity
+    target.drawImage(this.ctx.canvas, -this.width / 2, -this.height / 2, this.width, this.height)
+    target.restore()
   }
   update(time: number, fps: number, draw: (ctx: Context) => void) {
     if (time - this.lastFrame >= 1 / fps || time < this.lastFrame) {
@@ -169,15 +232,13 @@ class LivingLayer {
       this.ctx.save()
       draw(this.ctx)
       this.ctx.restore()
-      this.mesh.material.map!.needsUpdate = true
       this.lastFrame = time
     }
-    this.mesh.visible = true
   }
 }
 
-export function actors(scene: T.Scene) {
-  const player = new LivingLayer(scene, 460, 348, 2, 10)
+export function actors(target: Context) {
+  const player = new LivingLayer(460, 348, 2)
   const kin: LivingLayer[] = [],
     enemies: LivingLayer[] = []
   let lastTrait: Trait = 'base'
@@ -220,10 +281,14 @@ export function actors(scene: T.Scene) {
       )
       layer.landmarks = anchors
     })
-    layer.mesh.scale.set(layer.width * k, layer.height * k, 1)
-    layer.mesh.position.set(c.x - 54 * k * Math.cos(a), -c.y + 54 * k * Math.sin(a), 0)
-    layer.mesh.rotation.z = -a
-    layer.mesh.material.opacity = c.hurt > 0 ? 0.84 + 0.14 * Math.cos(c.hurt * 19) : 1
+    layer.paint(
+      target,
+      c.x - 54 * k * Math.cos(a),
+      c.y - 54 * k * Math.sin(a),
+      a,
+      k,
+      c.hurt > 0 ? 0.84 + 0.14 * Math.cos(c.hurt * 19) : 1,
+    )
     return { angle: a, scale: k, landmarks: layer.landmarks, outline: layer.outline }
   }
   return (
@@ -234,8 +299,6 @@ export function actors(scene: T.Scene) {
     food: Food[],
     partner?: number | null,
   ) => {
-    kin.forEach((l) => (l.mesh.visible = false))
-    enemies.forEach((l) => (l.mesh.visible = false))
     bodies.clear()
     const mate = family.find((f) => f.id === partner)
     // Return from the magnified hero view towards the actual contact size
@@ -243,14 +306,13 @@ export function actors(scene: T.Scene) {
     const weight = mate
       ? 1 - T.MathUtils.smoothstep(Math.hypot(mate.x - cell.x, mate.y - cell.y), 225, 460)
       : 0
-    const pose = showCell(cell, time, player, true, food, hunters, 1 - 0.32 * weight)
     family.forEach((p, i) =>
       bodies.set(
         p.id,
         showCell(
           p,
           time,
-          (kin[i] ??= new LivingLayer(scene, 460, 348, 1, 6)),
+          (kin[i] ??= new LivingLayer(460, 348, 1)),
           false,
           food,
           hunters,
@@ -259,7 +321,7 @@ export function actors(scene: T.Scene) {
       ),
     )
     hunters.forEach((h, i) => {
-      const layer = (enemies[i] ??= new LivingLayer(scene, 442, 230, 2, 7))
+      const layer = (enemies[i] ??= new LivingLayer(442, 230, 2))
       const resting = h.state === 'roam' || h.state === 'recover'
       const a = h.angle + (resting ? 0.06 * Math.sin(time * 1.7 + h.id) : 0)
       const turn = layer.turn(
@@ -270,10 +332,9 @@ export function actors(scene: T.Scene) {
       )
       layer.update(time, 45, (ctx) => drawHunter(ctx, time + h.id * 0.19, layer.anger, turn))
       const k = (h.r / 95) * 1.24
-      layer.mesh.scale.set(layer.width * k, layer.height * k, 1)
-      layer.mesh.position.set(h.x, -h.y, 0)
-      layer.mesh.rotation.z = -a
+      layer.paint(target, h.x, h.y, a, k)
     })
+    const pose = showCell(cell, time, player, true, food, hunters, 1 - 0.32 * weight)
     return { ...pose, bodies }
   }
 }

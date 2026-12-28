@@ -1,5 +1,5 @@
 import type { Food, Cell, Vec } from '../sim/world.ts'
-import { rng } from './water.ts'
+import { rng } from './random.ts'
 
 type Grain = Vec & {
   vx: number
@@ -34,10 +34,16 @@ export function seedCloud(id: number) {
   })
 }
 
+// Positions stay fixed between the density and force passes. Cache only
+// nearby pairs and keep their original order for identical impulses.
+let neighbours = new Uint16Array(0)
 export function driftCloud(points: Grain[], b: Food, c: Cell, time: number, dt: number) {
   // Estimate crowding in a compact neighbourhood. Sparse grains
   // cohere, crowded ones disperse. Lighter grains follow the denser
   // component more than it follows them. Never alter edible mass here.
+  const capacity = points.length * (points.length - 1)
+  if (neighbours.length < capacity) neighbours = new Uint16Array(capacity)
+  let end = 0
   for (const p of points) p.density = 0
   for (let i = 0; i < points.length; i++) {
     const p = points[i]
@@ -47,31 +53,29 @@ export function driftCloud(points: Grain[], b: Food, c: Cell, time: number, dt: 
       if (Math.abs(dx) > 20) continue
       const d2 = dx * dx + (q.y - p.y) ** 2
       if (d2 >= 400) continue
+      neighbours[end++] = i
+      neighbours[end++] = j
       const weight = (1 - d2 / 400) ** 2
       p.density += weight
       q.density += weight
     }
   }
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i]
-    for (let j = 0; j < i; j++) {
-      const q = points[j],
-        dx = q.x - p.x
-      if (Math.abs(dx) > 20) continue
-      const dy = q.y - p.y,
-        d2 = dx * dx + dy * dy
-      if (d2 >= 400) continue
-      const d = Math.sqrt(d2 + 0.001)
-      const k = dt * (1 - d / 20)
-      const core = (Math.min(0, d - 5) * 32) / d
-      const attraction = 1.8 - 0.33 * (p.density + q.density)
-      const a = k * (core + attraction * q.affinity)
-      const b = k * (core + attraction * p.affinity)
-      p.vx += dx * a
-      p.vy += dy * a
-      q.vx -= dx * b
-      q.vy -= dy * b
-    }
+  for (let i = 0; i < end; i += 2) {
+    const p = points[neighbours[i]],
+      q = points[neighbours[i + 1]]
+    const dx = q.x - p.x,
+      dy = q.y - p.y,
+      d2 = dx * dx + dy * dy
+    const d = Math.sqrt(d2 + 0.001)
+    const k = dt * (1 - d / 20)
+    const core = (Math.min(0, d - 5) * 32) / d
+    const attraction = 1.8 - 0.33 * (p.density + q.density)
+    const a = k * (core + attraction * q.affinity)
+    const b = k * (core + attraction * p.affinity)
+    p.vx += dx * a
+    p.vy += dy * a
+    q.vx -= dx * b
+    q.vy -= dy * b
   }
   const damping = Math.exp(-3 * dt)
   const t = time * 0.85 + b.id

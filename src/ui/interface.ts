@@ -189,6 +189,7 @@ function panel(session: Session, page: Page) {
   if (page === 'pause')
     return `<section>${close}${title(info.name + ' · ' + id, 'En pausa')}
       <p>${info.goal}</p>${button('return', 'Reanudar', true)}
+      <div class="performance">${button('fps','FPS')+button('quality','Resolución')}</div>
       ${
         button('stages', 'Etapas del linaje') +
         button('expedition', 'Marea salina · X') +

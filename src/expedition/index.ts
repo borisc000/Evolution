@@ -99,6 +99,7 @@ export function expedition(
     'ArrowRight',
   ]
   return {
+    inWater,
     pause,
     keydown(e: KeyboardEvent) {
       const code = e.code

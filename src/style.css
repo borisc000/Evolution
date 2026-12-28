@@ -308,6 +308,37 @@ section > button[data-act='return']:not(.row):hover,
 #message.shown {
   opacity: 1;
 }
+#frameRate {
+  position: fixed;
+  top: calc(var(--inset) + 30px);
+  padding: 4px 7px;
+  background-color: #031820d9;
+  border-radius: 4px;
+  left: var(--inset);
+  font: 500 clamp(12px, 0.86vw, 16px) var(--mono);
+  color: var(--mint);
+  pointer-events: none;
+  text-shadow: 0 1px 4px #001820;
+}
+.performance {
+  display: flex;
+  gap: 10px;
+}
+.performance .row {
+  font-size: 14px;
+  padding-inline: 4px;
+}
+.performance [aria-pressed='true'] {
+  color: var(--mint);
+  border-color: #77eacc88;
+}
+#modal.pause section {
+  padding-block: clamp(19px, 4vh, 42px);
+}
+#modal.pause .row {
+  margin-top: clamp(5px, 1.1vh, 11px);
+  padding-block: clamp(7px, 1.24vh, 12px);
+}
 #modal {
   display: grid;
   place-items: center;
