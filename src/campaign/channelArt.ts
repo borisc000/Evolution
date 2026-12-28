@@ -1,7 +1,15 @@
 import { dot, tau, type Brush } from '../art/organelles.ts'
 import { rng } from '../render/water.ts'
 import type { Vec } from '../sim/world.ts'
-import { cloudPosition, goal, goalRadius, legs, percent, type Channel } from './channel.ts'
+import {
+  cloudPosition,
+  driftDuration,
+  goal,
+  goalRadius,
+  legs,
+  percent,
+  type Channel,
+} from './channel.ts'
 import { annotateMicrobe } from './microbeLabels.ts'
 import { insideCount, pulseSpan, wallAt, type Origin } from './origin.ts'
 import { drawVesicle } from './originArt.ts'
@@ -109,7 +117,7 @@ function course(c: Brush, ch: Channel, t: number, observing: boolean) {
   const leg = legs[ch.leg]
   const end = goal(ch)
   const ready = ch.travel >= 0 && ch.inside >= leg.minimum
-  const u = Math.max(0, ch.travel / leg.duration)
+  const u = Math.max(0, ch.travel / driftDuration(ch))
   c.save()
   // Amber dashes predict the path of the plume. The short cut stays open.
   c.beginPath()
@@ -249,19 +257,23 @@ function annotations(c: Brush, s: Origin) {
   ])
 }
 
-export function drawChannel(c: Brush, s: Origin, t: number, observing: boolean) {
+export function drawChannel(c: Brush, s: Origin, t: number, observing: boolean, guides = 1) {
   const ch = s.channel!
   c.save()
   c.lineJoin = c.lineCap = 'round'
   water(c, ch, t)
   plume(c, ch, t)
+  c.save()
+  c.globalAlpha *= guides
   if (!s.complete) course(c, ch, t, observing)
   const cloud = cloudPosition(ch)
   const distance = Math.hypot(cloud.x - s.player.x, cloud.y - s.player.y)
   if (!s.complete && !observing && distance > 116)
     label(c, { x: cloud.x, y: cloud.y - 66 }, 'Soluto neutro', amber)
+  c.restore()
   drawVesicle(c, s, t)
   tracers(c, s, observing)
+  c.globalAlpha *= guides
   if (observing) annotations(c, s)
   else if (!s.complete) {
     const need = ch.travel < 0 || ch.inside < legs[ch.leg].minimum

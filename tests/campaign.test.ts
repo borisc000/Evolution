@@ -1,16 +1,13 @@
-import { symbiotic } from './helpers/symbiotic.ts'
+import { formatTime, splits } from '../src/campaign/timing.ts'
+import { idle, navigate } from './helpers/navigate.ts'
 import { lagoonPilot } from './helpers/lagoon.ts'
-import { forage } from './helpers/forage.ts'
 import { canStudy, selectTransport } from '../src/campaign/research.ts'
-import { canDivide } from '../src/campaign/microbe.ts'
-import { cloudPosition, goal, legs } from '../src/campaign/channel.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   newJourney,
   needsMembrane,
   selectMembrane,
-  isOrigin,
   isPractice,
   nextStage,
   restartStage,
@@ -18,61 +15,17 @@ import {
   restoreLegacy,
   stages,
   stepEarly,
-  type Early,
   type Session,
 } from '../src/campaign/index.ts'
 import { bonusHolder, chooseBonus, deferBonus, offerBonus } from '../src/campaign/bonus.ts'
-import { wanted } from '../src/campaign/origin.ts'
-import type { EarlyInput } from '../src/campaign/types.ts'
 import {
   createWorld,
-  distance,
+  resumeWorld,
   step,
   chooseDaughter,
   toggleLink,
   FIXED_DT,
-  type Vec,
 } from '../src/sim/index.ts'
-
-const idle = { x: 0, y: 0, feed: false, dash: false, aim: null }
-
-// Follow the closest visible resource, resampling the pointer at 10 Hz.
-function navigate(s: Early, frame: number, choice: 1 | 2): EarlyInput {
-  if (s.stage === '1C' && s.symbiosis) return symbiotic(s, choice)
-  if (s.stage === '1B' && s.route && s.metabolism) return forage(s)
-  if (s.stage === '0A' && s.bonds === 6) return idle
-  if (s.stage === '1A' && s.cycle) {
-    if (s.cycle.daughters.length === 2) return { ...idle, choice }
-    if (s.fission) return idle
-    if (canDivide(s)) return { ...idle, divide: true }
-  }
-  if (s.stage === '0B' && s.channel?.membrane) {
-    const ch = s.channel
-    const near = ch.travel >= legs[ch.leg].duration
-    return {
-      ...idle,
-      aim: near ? goal(ch) : cloudPosition(ch),
-      feed: true,
-      dash: near && s.cooldown === 0,
-    }
-  }
-  const p = s.player
-  const targets: Vec[] = isOrigin(s)
-    ? s.motes.filter((m) => m.phase === 'free' && wanted(s)[m.kind])
-    : s.partner
-      ? [s.partner]
-      : s.stage === '1B'
-        ? s.fields.filter((f) => !f.cooldown)
-        : s.food
-  const a = targets.reduce((a, b) => (distance(p, a) < distance(p, b) ? a : b), targets[0] ?? p)
-  return {
-    ...idle,
-    aim: { x: a.x, y: a.y },
-    feed: true,
-    dash: isOrigin(s) && frame % 48 === 0,
-    choice: s.stage === '1B' && !s.route ? choice : undefined,
-  }
-}
 
 for (const choice of [1, 2] as const) {
   const route = choice === 1 ? 'light' : 'mineral'
@@ -150,7 +103,21 @@ for (const choice of [1, 2] as const) {
     assert.equal(w.divisions, 2)
     assert.equal(w.metabolism, route)
     assert.equal(nextStage(run), false)
-    assert.equal(restoreJourney(JSON.stringify(run))!.game.stage, '1D')
+    const saved = restoreJourney(JSON.stringify(run))!
+    assert.equal(saved.game.stage, '1D')
+    assert.equal(w.adhesionAt, w.time)
+    const final = splits(saved)
+    assert.deepEqual(Object.keys(final.times), stages)
+    assert.equal(final.total, run.history.reduce((t, h) => t + h.seconds, 0) + w.time)
+    const old = structuredClone(run)
+    if (old.game.stage === '1D') delete old.game.world.adhesionAt
+    assert.deepEqual(splits(restoreJourney(JSON.stringify(old))!), final)
+    resumeWorld(w)
+    step(w, idle, 0.1)
+    assert.ok(w.time > final.times['1D']!)
+    assert.deepEqual(splits(run), final)
+    w.adhesionAt = w.time + 1
+    assert.equal(restoreJourney(JSON.stringify(run)), null)
   })
 }
 
@@ -295,4 +262,14 @@ test('unsupported, truncated and invalid saves are rejected before rendering', (
   ]) {
     assert.equal(restoreJourney(raw), null)
   }
+})
+
+test('split times exclude discarded retries and preserve minute boundaries', () => {
+  const run = newJourney()
+  assert.equal(formatTime(59.9999999999), '01:00')
+  assert.equal(formatTime(3599.87), '59:59')
+  stepEarly(run, { ...idle, feed: true }, 3)
+  assert.equal(formatTime(splits(run).total), '00:03')
+  restartStage(run)
+  assert.equal(splits(run).total, 0)
 })

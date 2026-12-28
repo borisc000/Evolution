@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cloudPosition, goal, legs } from '../src/campaign/channel.ts'
+import { cloudPosition, driftDuration, goal, legs } from '../src/campaign/channel.ts'
 import {
   needsMembrane,
   newJourney,
@@ -118,9 +118,10 @@ function cross(run: Journey, stopAtLeg: number = legs.length) {
   const s = vesicle(run)
   const ch = s.channel!
   const visited = new Set<number>()
-  for (let frame = 0; frame < 1500 && !s.complete && ch.leg < stopAtLeg; ++frame) {
+  const budget = legs.reduce((sum, leg) => sum + leg.duration + 15, 0) * 10
+  for (let frame = 0; frame < budget && !s.complete && ch.leg < stopAtLeg; ++frame) {
     visited.add(ch.leg)
-    const aim = ch.travel < legs[ch.leg].duration ? cloudPosition(ch) : goal(ch)
+    const aim = ch.travel < driftDuration(ch) ? cloudPosition(ch) : goal(ch)
     stepEarly(run, { ...feed, aim }, 0.1)
   }
   if (stopAtLeg < legs.length) assert.equal(ch.leg, stopAtLeg)
@@ -252,4 +253,38 @@ test('the same direct shortcut gives the two membranes different outcomes', () =
   assert.equal(rapid.channel!.leg, 1)
   assert.ok(retentive.complete)
   assert.ok(retentive.channel!.inside > rapid.channel!.inside)
+})
+
+test('a 0.7 crossing resumes on its original course, even for the second membrane', () => {
+  const run = reload(oldSave(sectors, 0))
+  const ch = vesicle(run).channel!
+  delete ch.tidal
+  assert.ok(selectMembrane(run, 'rapid'))
+  assert.equal(driftDuration(ch), 22)
+  const mid = cloudPosition(ch, 0.5)
+  assert.equal(Math.abs(mid.y), 133)
+  const resumed = reload(run)
+  cross(resumed)
+  assert.ok(retryComparison(resumed))
+  const comparison = vesicle(resumed).channel!
+  assert.deepEqual(cloudPosition(comparison, 0.5), mid)
+  assert.equal(driftDuration(comparison), 22)
+})
+
+test('all three tidal routes meander and preserve both ends for the direct shortcut', () => {
+  const run = newJourney(43, '0B')
+  const ch = vesicle(run).channel!
+  for (let i = 0; i < legs.length; i++) {
+    ch.leg = i
+    const finish = goal(ch)
+    assert.equal(cloudPosition(ch, 0).x, -finish.x)
+    const end = cloudPosition(ch, 1)
+    assert.ok(Math.abs(end.y) < 1e-7)
+    assert.ok(Math.abs(Math.abs(end.x - finish.x) - legs[i].end) < 1e-7)
+    const x = Array.from(
+      { length: 121 },
+      (_, j) => cloudPosition(ch, j / 120).x * Math.sign(finish.x),
+    )
+    assert.ok(x.some((v, j) => j > 0 && v < x[j - 1]))
+  }
 })

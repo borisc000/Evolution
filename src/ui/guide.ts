@@ -1,4 +1,6 @@
 import { isPractice, metabolism, stages, type Session } from '../campaign/index.ts'
+import { formatTime, splits } from '../campaign/timing.ts'
+import { waves } from '../expedition/panel.ts'
 import type { StageId } from '../campaign/types.ts'
 
 export const guide = {
@@ -112,28 +114,31 @@ export function stagesPanel(session: Session, close: string) {
   const current = run.game.stage
   const practice = isPractice(session)
   const path = metabolism(run.game)
+  const { times, total } = splits(run)
   const rows = stages
     .map((id) => {
       const entry = guide[id]
       const done =
         run.history.some((mark) => mark.stage === id) ||
         (current === id && (run.game.stage === '1D' ? run.game.world.adhesion : run.game.complete))
+      const seconds = times[id]
       const active = id === current
       const action = active ? 'campaign' : 'practice-' + id
       const label = active ? 'Continuar' : 'Practicar'
       return `<button data-act="${action}" class="chapter ${active ? 'current' : ''}">
       ${specimen(id)}
       <span class="chapter-copy"><strong><b>${id}</b> ${entry.name}${done ? ' ✓' : ''}</strong>
-      <span>${entry.goal}</span></span><span class="chapter-action">${label} →</span>
+      <span>${entry.goal}</span></span><span class="chapter-action">${seconds !== undefined ? '<time>' + formatTime(seconds) + '</time>' : ''}${label} →</span>
     </button>`
     })
     .join('')
   return `<div class="itinerary" role="group">
     ${close}
     <small>Evolution · ${practice ? 'Modo de práctica' : 'Campaña unicelular'}</small>
-    <h1 id="heading">Etapas del linaje</h1>
+    <h1 id="heading">Etapas del linaje ${times[current] !== undefined ? '<time title="Tiempo de simulación de las etapas conservadas">' + formatTime(total) + '</time>' : ''}</h1>
     <p>${run.game.stage === '1D' && run.game.world.adhesion ? 'Campaña completada' : 'Tu campaña está en ' + current}${path ? ' · ' + routeName[path] : ''}. Practicar otra etapa conserva tu partida.</p>
     <div class="chapters">${rows}</div>
+    <button class="sea-entry" data-act="expedition">${waves}<span><strong>Marea salina</strong><span>Expedición opcional · 66 o 90 s · Tu campaña se conserva</span></span><kbd>X</kbd></button>
     ${session.legacy ? '<button class="legacy" data-act="legacy">Abrir partida anterior de la versión 0.2 →</button>' : ''}
     </div>`
 }

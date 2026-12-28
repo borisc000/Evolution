@@ -96,6 +96,7 @@ export interface World {
   daughters: Cell[]
   events: (Vec & { type: EventType })[]
   adhesion: boolean
+  adhesionAt?: number
   rng: number
   nextId: number
   remainder: number

@@ -307,10 +307,13 @@ export function assemble(s: Origin, free: Mote[], range: number) {
     incoming.slot = loose.length
     loose.push(incoming)
     a.links = a.links.filter((l) => l.a !== incoming.id && l.b !== incoming.id)
-    s.intake = 1.54 - 0.47 * a.surge
+    // A loaded field gathers slowly in still water. Dive into the upper
+    // current to replenish it, then retreat to let the loose bonds settle.
+    const load = max(0, s.bonds - 1) / (aggregates - 2)
+    s.intake = 1.54 - 0.47 * a.surge + load * (1.38 - 0.98 * a.surge)
   }
   if (loose.length === aggregateSize) {
-    s.held = min(1, s.held + dt / (5.2 + 3.5 * a.surge))
+    s.held = min(1, s.held + dt / (5.2 + (3.5 + s.bonds * 0.95) * a.surge))
     if (s.held >= 1) {
       for (const p of loose) {
         p.phase = 'bond'
@@ -365,6 +368,8 @@ function guidance(s: Origin, intake: number) {
     max(0, next - mint) + max(0, next - amber) <= (aggregates - s.bonds) * aggregateSize
   if (s.bonds && minority < 20 && reachable)
     return `Busca ${missing} para heredar ${segments + 1} tramos. Mantén el clic sobre el color.`
+  if (s.bonds >= 2 && intake < aggregateSize)
+    return 'En la corriente superior captas más deprisa. Baja al remanso cuando tengas ocho motas.'
   return 'Mantén E o el clic cerca de ocho motas. Puedes mezclar ambos colores.'
 }
 

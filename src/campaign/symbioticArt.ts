@@ -381,6 +381,7 @@ export function drawSymbioticCells(
   observing: boolean,
   active: number,
   tools: CellTools,
+  guides = 1,
 ) {
   const z = s.symbiosis!,
     b = s.partner!
@@ -400,7 +401,10 @@ export function drawSymbioticCells(
   if (z.linked) exchange(c, s, shell, t)
   aerobe(c, b, t, 1, z.fuel, 1 - smooth(s.bond / 0.45))
   c.restore()
+  c.save()
+  c.globalAlpha *= guides
   if (observing) annotateMicrobe(c, symbioticFocus(s), microscope(s, shell, t))
   else if (!z.linked) cue(c, s)
   numbers(c, s)
+  c.restore()
 }

@@ -22,10 +22,10 @@ export const maxReserve = 6
 export const minReserve = 2
 export const minEnergy = 40
 const replicationMass = 55
-const yieldPerCarbon = 7.5
+export const yieldPerCarbon = 5.15
 const energyPerCarbon = 26
 const growthPerSecond = 0.12
-const copySeconds = 44
+const copySeconds = 72
 const copyCost = 58
 const splitSeconds = 11
 

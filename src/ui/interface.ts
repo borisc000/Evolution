@@ -29,6 +29,8 @@ import {
   type Early,
   type Session,
 } from '../campaign/index.ts'
+import { formatTime, splits } from '../campaign/timing.ts'
+import { waves } from '../expedition/panel.ts'
 import { guide, routeName, routeNote, stagesPanel } from './guide.ts'
 import { bonusPanel, updateBonus } from './bonus.ts'
 import { fieldNotes } from './fieldNotes.ts'
@@ -179,6 +181,7 @@ function panel(session: Session, page: Page) {
         entry('Árbol del linaje', 'T') +
         entry('Etapas', simple ? 'Tab o G' : 'G') +
         (session.active === session.legacy ? '' : entry('Ventaja de etapa', 'R')) +
+        entry('Expedición opcional', 'X') +
         entry('Pausa', 'Esc')
       }
       </div></div>${button('return', 'Entendido', true)}</section>`
@@ -188,6 +191,7 @@ function panel(session: Session, page: Page) {
       <p>${info.goal}</p>${button('return', 'Reanudar', true)}
       ${
         button('stages', 'Etapas del linaje') +
+        button('expedition', 'Marea salina · X') +
         (session.active.notebook ? button('book', 'Cuaderno de 0B · N') : '') +
         (id === '1D' ? button('science', 'Mapa y linaje') : '') +
         button('help', 'Cómo jugar') +
@@ -250,7 +254,7 @@ function panel(session: Session, page: Page) {
     case 'won':
       return `<section><div class="helix">${icon('dna')}</div>${title((practice ? 'Práctica' : session.active === session.legacy ? 'Partida clásica' : 'Campaña completada') + ' · Hito 1D', 'Primer vínculo')}
         <p>${w.lagoon?.passage ? 'Las dos células cruzaron la zona pobre, se separaron y siguen vivas. Puedes volver a enlazarlas con Q mientras exploras.' : 'Tu linaje desarrolló la adhesión. Acércate a una pariente para compartir energía.'}</p>
-        <p>${summary}</p>${button('return', 'Seguir explorando', true) + button('stages', 'Ver etapas') + returnTrip}</section>`
+        <p>${summary}${session.active === session.campaign ? '<br>Tiempo de simulación · ' + formatTime(splits(session.active).total) : ''}</p>${button('return', 'Seguir explorando', true) + button('stages', 'Ver etapas') + button('expedition', 'Expedición · Marea salina') + returnTrip}</section>`
     case 'lost':
       return `<section>${title('Etapa 1D · Protista complejo', 'Linaje extinto')}
       <p>Se agotó la energía de tu última célula. Sigue las corrientes doradas para recuperar tus reservas y evita el ataque de los cazadores.</p>
@@ -378,7 +382,7 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
         <button data-act="campaign" id="back" hidden>Volver a mi campaña</button>
         ${balanceButton}<button data-act="observe" aria-pressed="false" title="Observar a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
         <button id="location" data-act="science">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>
-        <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause'))}</nav>
+        <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause')) + control('expedition', 'Expedición · Marea salina · X', waves + '<kbd>X</kbd>')}</nav>
       </footer>
     </aside>
     <div class="controls">
@@ -650,7 +654,7 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
     },
     update(session: Session, started: boolean, feed: boolean) {
       const game = session.active.game
-      updateBonus(bonus, session)
+      updateBonus(bonus, session, feed)
       if (game.stage !== '1D') return updateEarly(game, feed)
       const w = game.world
       const c = w.player,

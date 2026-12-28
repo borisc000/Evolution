@@ -1,6 +1,15 @@
+import type { Tide } from '../expedition/tide.ts'
 import * as T from 'three'
 import type { Early, Simulation } from '../campaign/index.ts'
-import { boundary, landmark, passageCopy, passagePose, type CameraPose } from './passage.ts'
+import {
+  ease,
+  blendHabitats,
+  boundary,
+  landmark,
+  passageCopy,
+  passagePose,
+  type CameraPose,
+} from './passage.ts'
 import { symbioticFocus } from '../campaign/symbioticArt.ts'
 import { precursors } from './precursors.ts'
 import { water } from './water.ts'
@@ -253,13 +262,42 @@ export function microscope(canvas: HTMLCanvasElement) {
     camera.updateProjectionMatrix()
   }
 
-  function renderEarly(game: Early, dt: number, observing: boolean) {
+  // The precursor WebGL canvas contains only water and drifting tracers.
+  // The lens, cell, annotations and gameplay coordinates stay full size.
+  function adaptResolution(dt: number, backgroundOnly: boolean) {
+    if (dt > 0) {
+      frameTime += dt
+      frames++
+      if (frames === 45) {
+        const average = frameTime / frames
+        const next =
+          average > (backgroundOnly ? 0.033 : 0.047)
+            ? Math.max(0.75, quality - 0.125)
+            : average < 0.023
+              ? Math.min(1, quality + 0.125)
+              : quality
+        if (next !== quality) {
+          quality = next
+          renderer.setPixelRatio(ratio * quality)
+        }
+        frames = 0
+        frameTime = 0
+      }
+    }
+  }
+  function renderEarly(game: Early | Tide, dt: number, observing: boolean) {
+    adaptResolution(dt, true)
     time += observing ? dt / 2 : dt
     const separating = game.stage === '1C' && !!game.symbiosis && game.fission > 0
     const target = observing ? (separating ? Math.min(1.79, closeUp) : closeUp) : magnification
     const damp = (a: number, b: number) => (initial || reduced ? b : T.MathUtils.damp(a, b, 12, dt))
     zoom = damp(zoom, target)
-    const f = game.stage === '1C' && game.symbiosis ? symbioticFocus(game) : early.focus(game)
+    const f =
+      game.stage === 'expedition'
+        ? game.player
+        : game.stage === '1C' && game.symbiosis
+          ? symbioticFocus(game)
+          : early.focus(game)
     const follow = observing || separating ? 1 : T.MathUtils.smoothstep(zoom, 1, 1.45)
     x = damp(x, f.x * follow)
     y = damp(y, f.y * follow)
@@ -275,26 +313,7 @@ export function microscope(canvas: HTMLCanvasElement) {
     observing: boolean,
     poseOverride?: CameraPose,
   ) {
-    // Adapt only the pixel buffer on slower GPUs. World units, time and HUD stay independent.
-    if (started && dt > 0) {
-      frameTime += dt
-      frames++
-      if (frames === 45) {
-        const average = frameTime / frames
-        const next =
-          average > 0.047
-            ? Math.max(0.75, quality - 0.125)
-            : average < 0.023
-              ? Math.min(1, quality + 0.125)
-              : quality
-        if (next !== quality) {
-          quality = next
-          renderer.setPixelRatio(ratio * quality)
-        }
-        frames = 0
-        frameTime = 0
-      }
-    }
+    if (started) adaptResolution(dt, false)
     const elapsed = observing ? dt * 0.5 : dt
     time += elapsed
     const damp = (target: number, current: number, k: number) =>
@@ -358,14 +377,15 @@ export function microscope(canvas: HTMLCanvasElement) {
         ? observationZoom * (1 - 0.14 * Math.sin(to.world.player.angle) ** 6)
         : magnification
     } else zoom = observing ? closeUp : magnification
-    function draw(game: Simulation, pose: CameraPose, labels: boolean) {
+    function draw(game: Simulation, pose: CameraPose, guides: number) {
+      const labels = observing && guides > 0
       x = pose.x
       y = pose.y
       scale = pose.scale
       if (game.stage === '1D') render(game.world, 0, false, labels, pose)
       else {
         project(width / scale, height / scale)
-        early.draw(renderer, camera, ctx, game, time, labels, scale, width, height)
+        early.draw(renderer, camera, ctx, game, time, labels, scale, width, height, guides)
       }
     }
     return {
@@ -394,20 +414,22 @@ export function microscope(canvas: HTMLCanvasElement) {
           t,
           reduced,
         )
-        if (frame.fade < 1) draw(from, frame.outgoing, observing && t < 0.08)
+        if (frame.fade < 1) draw(from, frame.outgoing, reduced ? 1 : 1 - ease(t, 0, 0.16))
         if (frame.fade > 0 && frame.fade < 1) {
           if (buffer.width !== lens.width || buffer.height !== lens.height) {
             buffer.width = lens.width
             buffer.height = lens.height
           }
           // WebGL's default buffer must be read in the same animation frame.
+          composite.clearRect(0, 0, buffer.width, buffer.height)
           composite.drawImage(canvas, 0, 0, buffer.width, buffer.height)
           composite.drawImage(lens, 0, 0)
+          if (!reduced) blendHabitats(composite, frame.focus, t, ratio)
         }
-        if (frame.fade > 0) draw(to, frame.incoming, observing && t > 0.93)
+        if (frame.fade > 0) draw(to, frame.incoming, reduced ? 1 : ease(t, 0.84, 1))
         if (frame.fade > 0 && frame.fade < 1) {
           ctx.save()
-          ctx.globalAlpha = 1 - frame.fade
+          ctx.globalAlpha = reduced ? 1 - frame.fade : 1
           ctx.drawImage(buffer, 0, 0, width, height)
           ctx.restore()
         }
@@ -417,6 +439,17 @@ export function microscope(canvas: HTMLCanvasElement) {
     }
   }
   return {
+    // The side trip borrows the lens, including its WebGL context, but
+    // keeps its own zoom levels and animation clock.
+    borrowLens() {
+      const prior = { x, y, scale, zoom, scope, magnification, closeUp, initial, time }
+      initial = true
+      magnification = zoom = 1
+      closeUp = 1.62
+      return () => {
+        ;({ x, y, scale, zoom, scope, magnification, closeUp, initial, time } = prior)
+      }
+    },
     passage,
     render,
     renderEarly,

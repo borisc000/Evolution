@@ -344,3 +344,10 @@
 #succession div:last-child {
   opacity: calc(0.42 + var(--transfer) * 0.58);
 }
+
+/* Keep the changing chapter highlight and the tree under the same dissolve
+   as the contextual controls. */
+#hud.evolving :is(.field-title, #lineageTree, #habitatChoices) {
+  opacity: var(--life, 1);
+  pointer-events: none;
+}

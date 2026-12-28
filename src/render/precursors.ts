@@ -1,3 +1,5 @@
+import { drawTide } from '../expedition/water.ts'
+import type { Tide } from '../expedition/tide.ts'
 import { drawChannel } from '../campaign/channelArt.ts'
 import * as T from 'three'
 import { focus, isOrigin, type Early } from '../campaign/index.ts'
@@ -56,12 +58,13 @@ export function precursors() {
       renderer: T.WebGLRenderer,
       camera: T.OrthographicCamera,
       ctx: CanvasRenderingContext2D,
-      game: Early,
+      game: Early | Tide,
       time: number,
       observing: boolean,
       scale: number,
       width: number,
       height: number,
+      guides = 1,
     ) {
       const x = camera.position.x,
         y = -camera.position.y
@@ -74,9 +77,11 @@ export function precursors() {
       ctx.save()
       ctx.translate(width / 2 - x * scale, height / 2 - y * scale)
       ctx.scale(scale, scale)
-      if (isOrigin(game) && game.channel?.membrane) drawChannel(ctx, game, time, observing)
+      if (game.stage === 'expedition') drawTide(ctx, game, time, observing)
+      else if (isOrigin(game) && game.channel?.membrane)
+        drawChannel(ctx, game, time, observing, guides)
       else if (isOrigin(game)) drawOrigin(ctx, game, time, observing)
-      else drawMicrobe(ctx, game, time, observing)
+      else drawMicrobe(ctx, game, time, observing, guides)
       ctx.restore()
     },
   }

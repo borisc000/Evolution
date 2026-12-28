@@ -1,3 +1,4 @@
+import { yieldPerCarbon } from '../src/campaign/cycle.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -58,7 +59,7 @@ test('1A allocates the inherited carbon without creating energy or growing in st
   assert.ok(s.energy > grow.energy)
   for (const state of [s, grow]) {
     const oxidized = (state.energy - 58 + 0.58) / 26
-    near(state.reserve + state.biomass / 7.5 + oxidized, 3.65)
+    near(state.reserve + state.biomass / yieldPerCarbon + oxidized, 3.65)
   }
   tickMicrobe(s, { ...idle, choice: 1 })
   assert.ok(s.biomass > 0)

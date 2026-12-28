@@ -2,9 +2,31 @@
 
 Juego de evolución para navegador de escritorio, hecho con Three.js y TypeScript. La campaña empieza con partículas libres y termina cuando dos protistas emparentados cruzan una zona pobre y sobreviven al separarse.
 
-**[Descargar Evolution 0.7.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/vacuola.png)
+**[Descargar Evolution 0.8.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/vacuola.png)
 
 Guarda `Evolution.html` y ábrelo en un navegador de escritorio con WebGL 2 y aceleración gráfica. El juego incluye sus recursos en ese archivo y funciona sin conexión.
+
+## 0.8 · Marea salina
+
+Con **X** sales de la campaña para una expedición opcional. También puedes abrirla desde **G**, desde la pausa o después del primer vínculo. Elige **1 · Estuario** para aprender en 90 segundos o **2 · Mar abierto** para afrontar corrientes más intensas en 66 segundos. La versión web admite `/?expedition=estuary` y `/?expedition=storm`.
+
+![El frente salino azul se acerca a la célula y la nube ámbar contiene osmolitos](docs/capturas/estuario.png)
+
+### Seis muestras en tres mareas
+
+1. Sigue la nube ámbar con el clic izquierdo o con **WASD** y **E**. Al llegar el frente azul aumenta la concentración exterior y la célula pierde agua. Captar osmolitos ayuda a recuperar volumen.
+2. Cuando vuelva el agua diluida, la célula se hinchará. Pulsa **Espacio** o haz clic en **Abrir canales** al aumentar la tensión. Liberar osmolitos reduce la entrada de agua. **V** permite [observar el intercambio](docs/capturas/osmosis.png) a media velocidad.
+3. Registra una muestra en agua salina y otra en agua diluida por cada marea. Necesitas dos segundos seguidos en equilibrio en cada medio. Mantén el volumen entre el 90 y el 110 % y acerca la concentración interior a la exterior. Por debajo del 80 % o por encima del 120 % pierdes integridad. Puedes recuperarla al volver al equilibrio.
+4. Al terminar, compara las seis mediciones y la [curva de volumen](docs/capturas/muestras.png). **Enter** repite el recorrido y **X** vuelve al punto de partida. El mejor tiempo en equilibrio de cada recorrido se conserva en memoria hasta salir de la expedición.
+
+La expedición usa su propia célula, reloj y controles. La campaña queda detenida y su guardado permanece intacto. Puedes terminar las seis etapas sin abrir la expedición.
+
+### Ritmo y continuidad de la campaña
+
+- En 0A, al reunir más agregados cobra importancia dónde atraes las motas. Arriba llegan antes y abajo se estabilizan antes. En 0B, la nube retrocede en las curvas. Puedes seguirla o cruzar por fuera si tu membrana retiene suficiente soluto. En 1A necesitas más carbono para llegar a la fisión y la copia del ADN dura más.
+- La ventaja de captación se activa con **E** o el clic. La ventaja de movilidad modifica el pulso o el impulso de **Espacio**. El panel indica el control y la recarga durante el juego.
+- Al cambiar de etapa, el entorno se transforma antes que la membrana y su contenido. La cámara conserva el foco en la [célula elegida](docs/capturas/relevo.png). Puedes mantener una dirección durante el cambio y continuar nadando al final. El juego espera tu elección de metabolismo en 1B.
+- **G** muestra los tiempos de cada etapa y del recorrido completo. El reloj cuenta segundos simulados del intento conservado. Las pausas, las transiciones, los intentos descartados y la exploración tras el primer vínculo quedan fuera del total.
 
 ## 0.7 · Simbiosis y linaje
 
@@ -149,11 +171,15 @@ Con fototrofía, el reposo recupera energía más rápido en 1C y permite recarg
 | Balance celular de 1B, también en etapas posteriores | B |
 | Consultar el cuaderno tras el cruce | N |
 | Acercar o alejar | Rueda del ratón |
-| Ver etapas y abrir una práctica | G |
+| Ver etapas, tiempos y prácticas | G |
+| Entrar o salir de Marea salina | X |
+| Liberar osmolitos en Marea salina | Espacio |
 | Ver etapas en 0A–1C o mapa y linaje en 1D | Tab |
 | Ayuda de la etapa, sonido, pausa | H, M, Esc |
 
 La campaña se guarda en el navegador cada pocos segundos, al pausar y al avanzar. Cada navegador y origen mantiene su propio guardado si permite almacenamiento local. **G** permite practicar otra etapa sin modificar la campaña. La práctica es temporal. Si existe una partida compatible de la versión 0.2 en el mismo navegador y origen, también puedes abrirla por separado desde ese menú.
+
+Los cruces de 0B iniciados en 0.7 mantienen su recorrido y su duración originales, incluso al comparar membranas. En partidas antiguas que ya siguieron explorando después del primer vínculo se desconoce el tiempo exacto de finalización. En ese caso solo aparecen los tiempos conocidos.
 
 Una campaña de 0.6 en 1C conserva el progreso del núcleo, del asociado y de las reservas. Si ya terminó la etapa, avanza directamente. En 1D se conservan las victorias y las ramas vivas. Si la partida estaba en la selección de rasgo, pasa a la elección entre dos hijas con variantes ya asignadas.
 
@@ -177,6 +203,15 @@ La concentración exterior depende de la distancia al centro de una nube en movi
 
 Los porcentajes expresan concentraciones relativas a una referencia del juego. Una unidad por segundo equivale a cien puntos porcentuales por segundo. El pulso, las ventajas, el último agregado protegido y la conversión de reserva a sustrato de 1A son reglas de juego. Una reserva del 50 % aporta dos unidades de sustrato. Las imágenes moleculares son esquemáticas.
 
+### Cómo se representa la ósmosis
+
+La expedición usa agua y solutos en unidades relativas al estado inicial. La concentración interior es la cantidad de soluto dividida por el volumen. El flujo de agua es proporcional a la diferencia entre esa concentración y la exterior. El radio cambia con la raíz cúbica del volumen. Para registrar una muestra, el frente debe haber pasado, el volumen debe estar en la franja estable y las concentraciones deben diferir como máximo en 0,10 unidades. La gráfica registra cuatro valores por segundo.
+
+La regulación mediante osmolitos y canales sensibles a la tensión se inspira en respuestas celulares reales. La célula, las corrientes y los umbrales conforman un modelo de juego simplificado. Los canales se abren por decisión del jugador y se omiten la presión hidrostática y el coste energético del transporte.
+
+### Lecturas
+
+- [Bacterial responses to osmotic challenges · Janet M. Wood](https://doi.org/10.1085/jgp.201411296)
 - [Mitochondrial Evolution · Michael W. Gray](https://doi.org/10.1101/cshperspect.a011403)
 - [Transporte en masa y fagocitosis · OpenStax Biology 2e](https://openstax.org/books/biology-2e/pages/5-4-bulk-transport)
 - [Metabolismo procariota · OpenStax Biology 2e](https://openstax.org/books/biology-2e/pages/22-3-prokaryotic-metabolism)
@@ -198,13 +233,29 @@ npm run dev
 | Comando | Resultado |
 |---|---|
 | `npm test` | Pruebas de ambas rutas, guardado, química, fisión, cámara y supervivencia con Node Test Runner |
+| `npm run pace` | Cronometra cuatro recorridos de campaña con ambas vías y las dos ventajas de etapa |
 | `npm run build` | Comprueba tipos y genera un sitio estático en `dist/` |
 | `npm run preview` | Sirve el último build localmente |
 | `npm run portable` | Genera `portable/index.html`, un único archivo para abrir sin servidor |
 
-La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.7.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
+La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.8.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
 
 Para medir el coste gráfico, añade `?tracers=2000` o `?tracers=10000` a la URL. Cambia el número de trazadores ambientales de Three.js en toda la campaña. Los valores habituales son 4.500 en 0A–1C y 17.300 en 1D. Las partículas de soluto y los cálculos de concentración son independientes de este ajuste.
+
+### Comprobaciones de 0.8
+
+El piloto automático de `npm run pace` usa la semilla 43, actualiza la dirección diez veces por segundo y simula a 60 pasos por segundo. En 0B sigue la nube hasta el final. En la ruta de luz elige intercambio rápido y reserva de carbono. En la mineral elige retención y transporte activo. El total se calcula antes de redondear cada etapa. El objetivo de 20 a 30 minutos debe comprobarse también con jugadores.
+
+| Ruta | Ventaja | 0A | 0B | 1A | 1B | 1C | 1D | Total |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Luz | Captación | 01:57 | 02:59 | 03:07 | 04:33 | 04:12 | 06:08 | 22:59 |
+| Luz | Movilidad | 02:06 | 03:02 | 03:16 | 04:33 | 04:36 | 05:35 | 23:11 |
+| Mineral | Captación | 01:57 | 03:03 | 02:53 | 04:00 | 04:10 | 05:43 | 21:49 |
+| Mineral | Movilidad | 02:06 | 03:08 | 03:01 | 04:00 | 04:35 | 05:05 | 21:58 |
+
+En Chromium sin conexión se completaron ambas expediciones, se repitió un intento fallido y se comprobó que la campaña conservaba exactamente el mismo guardado. Se verificaron las cinco transiciones de etapa y el cierre de la vesícula, el modo de movimiento reducido y la recuperación de 1.191 capturas de estado anteriores.
+
+En 0A–1C y en la expedición, el ajuste de resolución afecta al fondo de Three.js. Los textos, la célula y las partículas que representan recursos conservan su resolución. A 1920 × 1080 con SwiftShader se midieron 60 intervalos tras 107 cuadros de calentamiento. Con 2.000 y 10.000 trazadores, las medias fueron 38,1 y 41,1 ms en 0B y 42,2 y 41,9 ms en el Estuario. La prueba por software queda por debajo de 60 fps. El rendimiento con una GPU física queda por medir.
 
 ### Comprobaciones de 0.7
 
@@ -234,6 +285,7 @@ La campaña retoma el [boceto inicial](docs/conceptos/boceto.png). Las [notas de
 ## Extender la campaña
 
 - `src/campaign/index.ts` coordina las etapas, los hitos, las transferencias entre simulaciones y los guardados. Las asociaciones reversibles de 0A se calculan en `assembly.ts`. La abertura de 0B se forma en `origin.ts`, la travesía se simula en `channel.ts` y el intercambio en `exchange.ts`. Las etapas 1A–1C se encuentran en `microbe.ts`. El ciclo de 1A y el reparto de reservas están en `cycle.ts`. En 1B, `metabolism.ts` calcula los aportes y la crisis. `research.ts` registra los hallazgos y gestiona la herencia. En 1C, `symbiosis.ts` regula el intercambio, la duplicación y el reparto. Comparten entradas, lecturas de progreso y un paso fijo. El dibujo está separado de la lógica de juego.
+- `src/expedition` mantiene separados el modelo osmótico de paso fijo, la capa visual, los controles y los informes. La expedición reutiliza la cámara y el contexto de Three.js sin acceder al estado de campaña.
 - `src/sim` contiene el estado serializable, la población autónoma, los recursos, la herencia y la simulación con pasos de 1/60 s. No importa Three.js ni utiliza el DOM. La semilla y el tiempo acumulado forman parte del estado. La ruta metabólica se aplica a todo el linaje de 1D. `motion.ts` controla la digestión y `lagoon.ts` gestiona las ramas, el vínculo y la travesía.
 - `src/render` proyecta el mundo con cámara ortográfica, partículas en shaders y capas de texturas animadas. `passage.ts` alinea el organismo de las dos escenas durante cada transición. `kinship.ts` ancla ambos extremos del vínculo a los contornos de ese cuadro. La resolución gráfica puede variar sin cambiar el paso del motor ni el alimento disponible.
 - `src/art` genera los organismos y el entorno con dibujo procedural. La vista de selección y la partida usan las mismas formas. Los gránulos alrededor de cada nutriente y las motas del agua son trazadores visuales. El motor cuenta cada nube como una unidad de alimento.

@@ -294,6 +294,10 @@ export function restoreJourney(data: string | null): Journey | null {
       }
       if (s?.stage === '1B' && run.transport && s.strategy !== run.transport) return null
     }
+    // 0.7 has a reliable finish time only while still on its victory page.
+    const world = run.game.stage === '1D' ? run.game.world : null
+    if (world?.phase === 'won' && world.adhesion && world.adhesionAt === undefined)
+      world.adhesionAt = world.time
     if (run.crossing && (!needsMembrane(run.crossing) || !validGame(run.crossing))) return null
     if (run.game.stage === '0B' && run.game.channel?.membrane && !run.crossing) return null
     if (run.previous && (!run.crossing || !validRecord(run.previous))) return null
@@ -360,6 +364,11 @@ function validWorld(w: World) {
     Array.isArray(w.food) &&
     Array.isArray(w.hunters) &&
     (w.lagoon === undefined || (!!w.lagoon && validLagoon(w))) &&
+    (w.adhesionAt === undefined ||
+      (w.adhesion &&
+        Number.isFinite(w.adhesionAt) &&
+        w.adhesionAt >= 0 &&
+        w.adhesionAt <= w.time)) &&
     Number.isFinite(w.time)
   )
 }

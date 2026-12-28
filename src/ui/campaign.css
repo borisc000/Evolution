@@ -311,3 +311,91 @@ section.manual {
     padding: 5px 0;
   }
 }
+#hud nav button[data-act='expedition'] {
+  display: flex;
+  width: auto;
+  margin-left: auto;
+  align-items: center;
+  gap: 0.6em;
+  color: #9fd6fd;
+}
+#hud nav button[data-act='expedition']:hover {
+  color: white;
+}
+#hud nav button[data-act='expedition'] kbd {
+  font: 0.84em var(--mono);
+}
+.chapter-action {
+  text-align: right;
+}
+.itinerary time {
+  color: #afced8;
+  font: 0.94em var(--mono);
+}
+.chapter-action time {
+  display: block;
+  margin-bottom: 0.48em;
+}
+.itinerary h1 time {
+  font-size: 0.54em;
+  letter-spacing: 0.02em;
+  margin-left: 0.55em;
+  color: var(--mint);
+}
+.itinerary {
+  width: min(93vw, 705px);
+  padding-block: clamp(17px, 3vh, 34px);
+}
+.itinerary .chapter {
+  padding-block: clamp(6px, 1.19vh, 15px);
+}
+.sea-entry {
+  display: flex;
+  gap: 24px;
+  width: 100%;
+  padding: 1.17em 1em;
+  align-items: center;
+  background: linear-gradient(102deg, #143949, #0e333f);
+  border: 1px solid #448ab073;
+  border-radius: 9px;
+  margin-top: 0.6em;
+  text-align: left;
+}
+.sea-entry svg {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  margin: 0 0.25em;
+  color: #94d6ff;
+}
+.sea-entry strong {
+  font-weight: 650;
+  font-size: clamp(15px, 1.15vw, 19px);
+}
+.sea-entry span span {
+  display: block;
+  font-size: clamp(12px, 0.93vw, 15px);
+  color: #bfdae5;
+  margin-top: 0.32em;
+}
+.sea-entry kbd {
+  margin-left: auto;
+  padding: 0.4em 0.6em;
+}
+@media (max-height: 790px) {
+  .itinerary {
+    padding-block: 16px;
+  }
+  .itinerary h1 {
+    font-size: 26px;
+  }
+  .itinerary .chapter {
+    padding-block: 6px;
+  }
+  .sea-entry {
+    padding-block: 0.72em;
+  }
+  .itinerary p {
+    margin-bottom: 0.6em;
+  }
+}

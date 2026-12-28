@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newJourney, nextStage, stages } from '../src/campaign/index.ts'
 import {
+  dissolve,
   landmark,
   passageCopy,
   passagePose,
@@ -122,4 +123,17 @@ test('each change explains its own milestone, including the unresolved leap from
     if (to.stage === '1A') assert.match(copy.title, /salto en el tiempo/)
   }
   assert.equal(titles.size, 5)
+})
+
+test('the environment changes before the membrane and the material within it', () => {
+  let prev = dissolve(0)
+  assert.deepEqual(prev, { water: 0, membrane: 0, interior: 0 })
+  for (let i = 1; i <= 240; i++) {
+    const f = dissolve(i / 240)
+    assert.ok(f.water >= f.membrane && f.membrane >= f.interior)
+    assert.ok(f.water >= prev.water && f.membrane >= prev.membrane && f.interior >= prev.interior)
+    if (i === 120) assert.ok(f.water > 0.9 && f.interior < 0.1)
+    prev = f
+  }
+  assert.deepEqual(prev, { water: 1, membrane: 1, interior: 1 })
 })

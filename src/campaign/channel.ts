@@ -13,6 +13,7 @@ export type Record0B = {
   seed: number
 }
 export type Channel = {
+  tidal?: boolean
   seed: number
   membrane?: Membrane
   time: number
@@ -29,6 +30,7 @@ export type Channel = {
 export function createChannel(seed: number): Channel {
   return {
     seed,
+    tidal: true,
     interval: 0.5,
     time: 0,
     leg: 0,
@@ -45,21 +47,38 @@ export function createChannel(seed: number): Channel {
 // Each arrival becomes the source of the next current. The goal sits in
 // dilute water, a short swim beyond the end of the moving plume.
 export const legs = [
-  { name: 'Remanso', duration: 22, fill: 0.7, minimum: 0.2, spread: 85, end: 123, base: 0.12 },
-  { name: 'Meandro', duration: 26, fill: 0.75, minimum: 0.27, spread: 74, end: 136, base: 0.075 },
-  { name: 'Estrecho', duration: 32, fill: 0.8, minimum: 0.34, spread: 68, end: 149, base: 0.04 },
+  { name: 'Remanso', duration: 40, fill: 0.7, minimum: 0.2, spread: 85, end: 123, base: 0.12 },
+  { name: 'Meandro', duration: 54, fill: 0.75, minimum: 0.27, spread: 74, end: 136, base: 0.075 },
+  { name: 'Estrecho', duration: 68, fill: 0.8, minimum: 0.34, spread: 68, end: 149, base: 0.04 },
 ] as const
 export const goalRadius = 44
 const bank = 247
 export function goal(ch: Channel): Vec {
   return { x: ch.leg === 1 ? -bank : bank, y: 0 }
 }
+// An in-progress crossing and its comparison must share the same course,
+// including those saved before the additional bends were introduced.
+export function driftDuration(ch: Channel) {
+  return ch.tidal ? legs[ch.leg].duration : [22, 26, 32][ch.leg]
+}
 export function cloudPosition(ch: Channel, progress?: number): Vec {
   const config = legs[ch.leg]
-  const u = Math.min(1, Math.max(0, progress ?? ch.travel / config.duration))
+  const u = Math.min(1, Math.max(0, progress ?? ch.travel / driftDuration(ch)))
   const side = goal(ch).x / bank
   const turn = (ch.seed % 2 ? -1 : 1) * side
   const angle = Math.PI * u
+  if (ch.tidal) {
+    // Alternate between a broad bend and a tighter counter-current. The
+    // channel can be crossed directly whenever enough reserve survives.
+    const cycles = 2 + ch.leg
+    const sweep = angle * cycles
+    const envelope = Math.sin(angle)
+    const eddy = envelope * Math.sin(2 * sweep)
+    return {
+      x: side * (u * (2 * bank - config.end) - bank + 56 * eddy),
+      y: turn * (138 * Math.sin(sweep) - 47 * envelope * Math.cos(3 * sweep)),
+    }
+  }
   const bend =
     ch.leg === 0
       ? 133 * Math.sin(angle)
@@ -198,7 +217,7 @@ export function channelReadout(s: Origin): Readout {
   else if (close)
     hint =
       'Entra en el círculo con al menos un ' + percent(leg.minimum) + '. Espacio reduce la pérdida.'
-  else if (ch.travel >= leg.duration - 0.1)
+  else if (ch.travel >= driftDuration(ch) - 0.1)
     hint = 'Cruza hasta el círculo. Suelta E y pulsa Espacio para conservar la reserva.'
   else if (ch.outside < ch.inside - 0.07)
     hint = 'Pierdes soluto. Suelta E y pulsa Espacio o vuelve a la nube ámbar.'
@@ -249,6 +268,7 @@ export function validChannel(ch: Channel) {
     ch.interval > 0 &&
     Number.isInteger(ch.leg) &&
     !!legs[ch.leg] &&
+    (ch.tidal === undefined || typeof ch.tidal === 'boolean') &&
     (ch.membrane === undefined || ch.membrane === 'rapid' || ch.membrane === 'retentive') &&
     validSamples(ch.samples)
   )

@@ -1,3 +1,4 @@
+import { openingAngle } from '../campaign/origin.ts'
 import type { Early, Simulation } from '../campaign/index.ts'
 import type { Vec } from '../sim/world.ts'
 
@@ -12,7 +13,15 @@ export function ease(t: number, start = 0, end = 1) {
 // Track the material that survives each change in scale. The selected
 // daughter is displaced from the centre of the constricting parent.
 export function landmark(game: Simulation): Frame {
-  if (game.stage === '1D') return { ...game.world.player, radius: 105 }
+  if (game.stage === '1D') {
+    const p = game.world.player
+    // Area-equivalent radius of the generalist drawn in specimens.ts.
+    return {
+      x: p.x,
+      y: p.y,
+      radius: Math.sqrt(96 * 76) * 1.35 * (p.r / 100) * (0.98 + p.biomass * 0.0011),
+    }
+  }
   if (game.stage === '1A' && game.cycle?.selected) {
     const d = game.cycle.daughters[game.cycle.selected - 1]
     return { x: d.x, y: d.y, radius: d.r }
@@ -59,6 +68,43 @@ export function passagePose(
     fade,
     focus: { x: width / 2 + dx, y: height / 2 + dy, radius: size },
   }
+}
+
+// The water clears first. The rim, then the material inside the membrane,
+// change only once the two bodies share their projection. A short global
+// dissolve replaces this spatial effect in reduced-motion mode.
+export function dissolve(t: number) {
+  return {
+    water: ease(t, 0.29, 0.54),
+    membrane: ease(t, 0.39, 0.63),
+    interior: ease(t, 0.48, 0.73),
+  }
+}
+
+export function blendHabitats(
+  buffer: CanvasRenderingContext2D,
+  focus: Frame,
+  t: number,
+  ratio: number,
+) {
+  const { water, membrane, interior } = dissolve(t)
+  const { x, y, radius } = focus
+  buffer.save()
+  buffer.scale(ratio, ratio)
+  const mask = buffer.createRadialGradient(x, y, 0, x, y, 1.84 * radius)
+  for (const [stop, fade] of [
+    [0, interior],
+    [0.29, interior],
+    [0.55, membrane],
+    [0.94, water],
+    [1, water],
+  ]) {
+    mask.addColorStop(stop, 'rgba(0,0,0,' + (1 - fade) + ')')
+  }
+  buffer.globalCompositeOperation = 'destination-in'
+  buffer.fillStyle = mask
+  buffer.fillRect(0, 0, buffer.canvas.width / ratio, buffer.canvas.height / ratio)
+  buffer.restore()
 }
 
 export function passageCopy(from: Early, to: Simulation) {
@@ -141,14 +187,31 @@ export function boundary(
   const u = ease(t, 0.14, 0.88)
   const phase = Math.sin(Math.PI * u)
   const angle =
-    to.stage === '1D' ? to.world.player.angle : 'angle' in to.player ? to.player.angle : 0
+    to.stage === '1D'
+      ? to.world.player.angle
+      : to.stage === '0B'
+        ? openingAngle(to)
+        : 'angle' in to.player
+          ? to.player.angle
+          : 0
   const opening = from.stage === '0A'
-  const stretch = to.stage === '1A' || to.stage === '1B' ? 0.22 : to.stage === '1C' ? 0.11 : 0.025
+  // Match the aspect ratios of the daughter, rod and rounded eukaryote.
+  // Reciprocal scaling keeps the projected membrane area continuous.
+  const axes: Record<Simulation['stage'], number> = {
+    '0A': 1,
+    '0B': 1,
+    '1A': 1.27,
+    '1B': 1.27,
+    '1C': 1.1,
+    '1D': 1.12,
+  }
+  const previous = from.stage === '1A' && from.cycle?.selected ? 1.17 : axes[from.stage]
+  const stretch = mix(previous, axes[to.stage], ease(t, 0.25, 0.78))
   c.save()
   c.translate(point.x, point.y)
   c.rotate(angle)
   c.scale(point.radius / 90, point.radius / 90)
-  const n = opening ? 95 : 260
+  const n = opening ? 95 : 220
   const extent = opening ? Math.PI * 0.05 * (to.stage === '0B' ? to.lipids : 6) : Math.PI
   for (let i = 0; i < n; i++) {
     const f = (i * 0.61803399) % 1
@@ -162,17 +225,11 @@ export function boundary(
     const size = 0.42 + 0.64 * Math.sin(i * 0.764) ** 2
     c.globalAlpha = phase * phase * (0.4 + 0.57 * arrival)
     c.fillStyle = i % 4 ? '#87e8cf' : '#dcfff4'
-    const eccentricity = stretch * (from.stage === '0B' ? arrival : 1)
+    const aspect = mix(1, stretch, arrival)
     for (const sign of [-1, 1]) {
       const d = r + sign * (2 + 3 * (1 - arrival))
       c.beginPath()
-      c.arc(
-        (1 + eccentricity) * Math.cos(a) * d,
-        (1 - eccentricity) * Math.sin(a) * d,
-        size,
-        0,
-        Math.PI * 2,
-      )
+      c.arc(aspect * Math.cos(a) * d, (Math.sin(a) * d) / aspect, size, 0, Math.PI * 2)
       c.fill()
     }
   }

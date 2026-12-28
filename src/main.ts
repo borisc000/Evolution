@@ -1,5 +1,7 @@
 import '@fontsource-variable/manrope'
 import './style.css'
+import { expedition } from './expedition/index.ts'
+import type { Coast } from './expedition/tide.ts'
 import './ui/campaign.css'
 import './ui/bonus.css'
 import './ui/channel.css'
@@ -67,6 +69,9 @@ function cueStep(game: Early) {
 function start() {
   const stage = microscope(canvas)
   const audio = effects()
+  const query = new URLSearchParams(location.search)
+  const direct = query.get('expedition')
+  let excursion: ReturnType<typeof expedition> | undefined
   const campaign = restoreJourney(read(campaignKey)) ?? newJourney()
   const session: Session = { active: campaign, campaign, legacy: restoreLegacy(read(legacyKey)) }
   let observing = false,
@@ -89,7 +94,7 @@ function start() {
     departure: number | null = null
 
   function save() {
-    if (isPractice(session)) return
+    if (excursion || isPractice(session)) return
     try {
       const { active } = session
       if (active === session.campaign) localStorage.setItem(campaignKey, JSON.stringify(active))
@@ -110,6 +115,26 @@ function start() {
     view = page
     ui.show(session, page)
     if (page !== 'playing') save()
+  }
+  function sail(coast: Coast) {
+    clear()
+    ui.say('')
+    excursion = expedition(stage, audio, coast, () => {
+      excursion = undefined
+      clear()
+      drawn = false
+      // Returning from the direct URL should not restart the trip on reload.
+      if (query.has('expedition')) {
+        query.delete('expedition')
+        const page = new URL(location.href)
+        page.search = query.toString()
+        try {
+          history.replaceState(null, '', page)
+        } catch {
+          /* file: may disallow history changes */
+        }
+      }
+    })
   }
   function enter(run: Journey) {
     session.active = run
@@ -149,11 +174,13 @@ function start() {
     elapsed = 0
     changed = false
     started = false
+    const moving = [...held].filter((k) => k !== 'Space')
     const to = session.active.game
     checkpoint = lastHint = 0
     previous = 'playing'
     ui.say('')
     show('playing')
+    for (const key of moving) held.add(key)
     transition = stage.passage(from, to, observing)
     ui.passage.begin(from, to, transition)
     save()
@@ -175,6 +202,9 @@ function start() {
     transition = undefined
     ui.passage.end()
     const game = session.active.game
+    // Carry continuous movement through the lens change, but never consume
+    // an impulse or make a metabolism choice on the player's behalf.
+    started = held.size > 0 && (game.stage !== '1B' || !!game.route)
     if (active.reduced || skip) ui.say(active.line, 4000)
     else if (game.stage === '1A')
       ui.say(
@@ -210,6 +240,10 @@ function start() {
     }
     if (transition) {
       if (key === 'skip') animateTravel(0, true)
+      return
+    }
+    if (key === 'expedition' && ['playing', 'pause', 'stages', 'won'].includes(view)) {
+      sail('estuary')
       return
     }
     if (view === 'tree' || view === 'balance') {
@@ -457,8 +491,21 @@ function start() {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const code = e.code,
       game = session.active.game
+    if (excursion) {
+      if (code === 'KeyM' && !e.repeat) action('sound')
+      else excursion.keydown(e)
+      return
+    }
     if (transition) {
-      if (code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || code === 'Space') {
+      if (moves.includes(code) && code !== 'Space') {
+        e.preventDefault()
+        held.add(code)
+      } else if (
+        code === 'Enter' ||
+        code === 'NumpadEnter' ||
+        code === 'Escape' ||
+        code === 'Space'
+      ) {
         e.preventDefault()
         if (!e.repeat) action('skip')
       } else if (code === 'KeyM' && !e.repeat) action('sound')
@@ -467,7 +514,9 @@ function start() {
     if (view === 'stages' && (code === 'ArrowDown' || code === 'ArrowUp')) {
       e.preventDefault()
       const buttons = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('#modal .chapter, #modal .legacy'),
+        document.querySelectorAll<HTMLButtonElement>(
+          '#modal .chapter, #modal .sea-entry, #modal .legacy',
+        ),
       )
       const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
       const start = code === 'ArrowUp' ? buttons.length - 1 : 0
@@ -498,6 +547,10 @@ function start() {
     }
     if (code === 'Tab' || code === 'KeyG') {
       action(code === 'KeyG' || view === 'stages' ? 'stages' : 'science')
+      return
+    }
+    if (code === 'KeyX') {
+      action('expedition')
       return
     }
     if (code === 'KeyT' || code === 'KeyB') {
@@ -548,6 +601,7 @@ function start() {
       return
     }
     if (game.stage !== '1D' && game.complete) {
+      if (moves.includes(code) && code !== 'Space') held.add(code)
       if (code === 'Enter' || code === 'NumpadEnter') {
         e.preventDefault()
         action('advance')
@@ -601,8 +655,12 @@ function start() {
       else dash = true
     }
   })
-  window.addEventListener('keyup', (e) => held.delete(e.code))
+  window.addEventListener('keyup', (e) => {
+    held.delete(e.code)
+    excursion?.keyup(e.code)
+  })
   canvas.addEventListener('pointerdown', (e) => {
+    if (excursion) return excursion.pointer(e)
     const game = session.active.game
     if (transition) return
     if (
@@ -651,6 +709,7 @@ function start() {
     audio.unlock()
   })
   canvas.addEventListener('pointermove', (e) => {
+    if (excursion) return excursion.pointer(e)
     if (view === 'playing' && started) mouse = { x: e.clientX, y: e.clientY }
   })
   canvas.addEventListener('pointerleave', () => {
@@ -658,11 +717,17 @@ function start() {
   })
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
     canvas.addEventListener(ev, () => {
+      excursion?.up()
       down = false
     })
   canvas.addEventListener(
     'wheel',
     (e) => {
+      if (excursion) {
+        e.preventDefault()
+        excursion.zoom(Math.exp(-e.deltaY * 0.001))
+        return
+      }
       if (view === 'playing' && !transition) {
         e.preventDefault()
         stage.zoomBy(Math.exp(-e.deltaY * 0.001), observing, session.active.game.stage !== '1D')
@@ -671,18 +736,21 @@ function start() {
     { passive: false },
   )
   window.addEventListener('blur', () => {
+    if (excursion) return excursion.pause()
     clear()
     if (started && view === 'playing') show('pause')
   })
   window.addEventListener('pagehide', save)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (excursion) return excursion.pause()
       save()
       if (started && view === 'playing') show('pause')
     }
   })
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
+    if (excursion) return excursion.pause()
     save()
     if (view === 'playing') show('pause')
   })
@@ -692,6 +760,12 @@ function start() {
   function frame(now: number) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
+    if (excursion) {
+      excursion.frame(dt)
+      boot.hidden = true
+      requestAnimationFrame(frame)
+      return
+    }
     if (
       departure !== null &&
       view === 'playing' &&
@@ -784,7 +858,9 @@ function start() {
         const current = cueStep(game)
         if (game.complete) {
           started = false
-          clear()
+          down = dash = divide = false
+          mouse = null
+          held.delete('Space')
           audio.play('won')
           // Leave the comparison in 0B open-ended. Everywhere else the
           // microscope lets the player linger before following the lineage.
@@ -842,8 +918,10 @@ function start() {
     ui.animate(now)
     requestAnimationFrame(frame)
   }
-  const practice = new URLSearchParams(location.search).get('practice')
+  const practice = query.get('practice')
   const chapter = stages.find((id) => id === practice)
+  // Establish the save guard before entering even a fresh or migrated run.
+  if (direct === 'estuary' || direct === 'storm') sail(direct)
   enter(chapter ? newJourney(43, chapter, metabolism(campaign.game)) : campaign)
   ui.sound(audio.enabled())
   requestAnimationFrame(frame)

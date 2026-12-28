@@ -98,6 +98,7 @@ export function toggleLink(w: World): boolean {
     }
     if (l.crossed && !w.adhesion) {
       w.adhesion = true
+      w.adhesionAt = w.time
       delete w.bonus
       w.phase = 'won'
       w.events.push({ type: 'won', x: w.player.x, y: w.player.y })

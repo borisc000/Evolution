@@ -154,7 +154,7 @@ export function bonusPanel(game: Simulation) {
     </div>`
 }
 
-export function updateBonus(button: HTMLButtonElement, session: Session) {
+export function updateBonus(button: HTMLButtonElement, session: Session, feed: boolean) {
   const game = session.active.game,
     state = bonusHolder(game).bonus
   const enabled = session.active !== session.legacy && bonusOpen(game)
@@ -164,12 +164,25 @@ export function updateBonus(button: HTMLButtonElement, session: Session) {
   }
   if (button.hidden) button.hidden = false
   const code = game.stage + '-' + (state || 'locked')
-  if (button.dataset.state === code) return
-  button.dataset.state = code
   const active = state === 'focus' || state === 'mobility'
-  button.classList.toggle('available', !!state && !active)
-  button.classList.toggle('selected', active)
-  button.title = active ? description(game.stage, state)[1] : 'Ver ventajas de etapa · R'
-  button.innerHTML = `<span><small>${active ? 'Ventaja activa' : state ? 'Hito alcanzado' : 'Ventaja de etapa'}</small>
+  if (button.dataset.state !== code) {
+    button.dataset.state = code
+    button.classList.toggle('available', !!state && !active)
+    button.classList.toggle('selected', active)
+    button.title = active ? description(game.stage, state)[1] : 'Ver ventajas de etapa · R'
+    button.innerHTML = `<span><small>${active ? 'Ventaja activa' : state ? 'Hito alcanzado' : 'Ventaja de etapa'}</small>
     <strong>${active ? bonusName(game, state) : state ? 'Elegir ventaja' : milestone[game.stage][0]}</strong></span><kbd>R</kbd>`
+  }
+  if (!active) return
+  const timer = game.stage === '1D' ? game.world.player.cooldown : game.cooldown
+  const detail =
+    state === 'focus'
+      ? feed
+        ? 'E · En uso'
+        : 'Mantén E o clic'
+      : timer > 0
+        ? 'Espacio · ' + (Math.ceil(timer * 10) / 10).toFixed(1).replace('.', ',') + ' s'
+        : 'Espacio · Listo'
+  const label = button.querySelector('small')!
+  if (label.textContent !== detail) label.textContent = detail
 }

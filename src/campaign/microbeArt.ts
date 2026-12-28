@@ -549,21 +549,24 @@ export function drawMicrobe(
   state: Microbe,
   time: number,
   observing: boolean,
+  guides = 1,
 ): void {
   ctx.save()
   ctx.save()
   const symbiosis = state.stage === '1C' && state.symbiosis && state.partner
   if (observing)
     ctx.globalAlpha *= (state.stage === '1B' && state.metabolism) || symbiosis ? 0.79 : 0.55
-  if (state.stage === '1A' && state.cycle) divisionWater(ctx, state, time, observing)
-  const active = drawHabitat(ctx, state, time, observing)
+  if (state.stage === '1A' && state.cycle)
+    divisionWater(ctx, state, time, observing || guides < 0.5)
+  const active = drawHabitat(ctx, state, time, observing || guides < 0.5)
   ctx.restore()
   if (symbiosis) {
-    drawSymbioticCells(ctx, state, time, observing, active, cellTools)
+    drawSymbioticCells(ctx, state, time, observing, active, cellTools, guides)
     ctx.restore()
     return
   }
   const labels = player(ctx, state, time, active, observing)
+  ctx.globalAlpha *= guides
   if (observing) annotateMicrobe(ctx, state.player, labels)
   if (state.stage === '1A') daughterNumbers(ctx, state)
   ctx.restore()
