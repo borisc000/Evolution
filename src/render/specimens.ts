@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { drawSpecimen } from '../art/environment.ts'
 import { drawHunter } from '../art/hunter.ts'
-import { Cortex } from '../art/cortex.ts'
+import { Cortex, nodeCount } from '../art/cortex.ts'
 import { drawCell } from '../art/cell.ts'
 import type { Cell, Food, Hunter, Trait } from '../sim/world.ts'
 import { rng } from './water.ts'
@@ -121,6 +121,8 @@ class LivingLayer {
   id = -1
   cortex = new Cortex()
   anger = 0
+  outline = new Float32Array(nodeCount * 2)
+  landmarks!: ReturnType<typeof drawCell>
   private lastAngle = 0
   private lastTime = 0
   private bend = 0
@@ -179,7 +181,7 @@ export function actors(scene: T.Scene) {
   const kin: LivingLayer[] = [],
     enemies: LivingLayer[] = []
   let lastTrait: Trait = 'base'
-  let landmarks: ReturnType<typeof drawCell>
+  const bodies = new Map<number, ReturnType<typeof showCell>>()
   function showCell(
     c: Cell,
     time: number,
@@ -187,10 +189,11 @@ export function actors(scene: T.Scene) {
     hero: boolean,
     food: Food[],
     hunters: Hunter[],
+    clearance = 1,
   ) {
     const speed = Math.min(1, Math.hypot(c.vx, c.vy) / 210)
     const a = c.angle + (1 - speed) * (1 - c.feeding) * Math.sin(time * 1.36 + c.id) * 0.065
-    const k = (c.r / 100) * (hero ? 1.35 : 1.01) * (0.98 + c.biomass * 0.0011)
+    const k = clearance * (c.r / 100) * (hero ? 1.35 : 1.01) * (0.98 + c.biomass * 0.0011)
     const turn = layer.turn(c.id, a, time)
     if (hero && lastTrait !== c.trait) {
       layer.lastFrame = -1
@@ -199,26 +202,61 @@ export function actors(scene: T.Scene) {
     layer.update(time, hero ? 64 : 25, (ctx) => {
       ctx.translate(54, 0)
       layer.cortex.advance(time - layer.lastFrame, c, a, food, hunters)
-      const anchors = drawCell(ctx, time, c.trait, c.feeding, speed, c.id, {
-        turn,
-        pressure: layer.cortex.offset,
-        boost: Math.min(1, c.dash * 10),
-        impact: T.MathUtils.smoothstep(c.hurt, 1, 1.55),
-      })
-      if (hero) landmarks = anchors
+      const anchors = drawCell(
+        ctx,
+        time,
+        c.trait,
+        c.feeding,
+        speed,
+        c.id,
+        {
+          turn,
+          pressure: layer.cortex.offset,
+          boost: Math.min(1, c.dash * 10),
+          impact: T.MathUtils.smoothstep(c.hurt, 1, 1.55),
+        },
+        c,
+        layer.outline,
+      )
+      layer.landmarks = anchors
     })
     layer.mesh.scale.set(layer.width * k, layer.height * k, 1)
     layer.mesh.position.set(c.x - 54 * k * Math.cos(a), -c.y + 54 * k * Math.sin(a), 0)
     layer.mesh.rotation.z = -a
     layer.mesh.material.opacity = c.hurt > 0 ? 0.84 + 0.14 * Math.cos(c.hurt * 19) : 1
-    return { angle: a, scale: k, landmarks }
+    return { angle: a, scale: k, landmarks: layer.landmarks, outline: layer.outline }
   }
-  return (time: number, cell: Cell, family: Cell[], hunters: Hunter[], food: Food[]) => {
+  return (
+    time: number,
+    cell: Cell,
+    family: Cell[],
+    hunters: Hunter[],
+    food: Food[],
+    partner?: number | null,
+  ) => {
     kin.forEach((l) => (l.mesh.visible = false))
     enemies.forEach((l) => (l.mesh.visible = false))
-    const pose = showCell(cell, time, player, true, food, hunters)
+    bodies.clear()
+    const mate = family.find((f) => f.id === partner)
+    // Return from the magnified hero view towards the actual contact size
+    // so both bilayers and the short link remain distinct at rest.
+    const weight = mate
+      ? 1 - T.MathUtils.smoothstep(Math.hypot(mate.x - cell.x, mate.y - cell.y), 225, 460)
+      : 0
+    const pose = showCell(cell, time, player, true, food, hunters, 1 - 0.32 * weight)
     family.forEach((p, i) =>
-      showCell(p, time, (kin[i] ??= new LivingLayer(scene, 460, 348, 1, 6)), false, food, hunters),
+      bodies.set(
+        p.id,
+        showCell(
+          p,
+          time,
+          (kin[i] ??= new LivingLayer(scene, 460, 348, 1, 6)),
+          false,
+          food,
+          hunters,
+          p === mate ? 1 - 0.17 * weight : 1,
+        ),
+      ),
     )
     hunters.forEach((h, i) => {
       const layer = (enemies[i] ??= new LivingLayer(scene, 442, 230, 2, 7))
@@ -236,6 +274,6 @@ export function actors(scene: T.Scene) {
       layer.mesh.position.set(h.x, -h.y, 0)
       layer.mesh.rotation.z = -a
     })
-    return pose
+    return { ...pose, bodies }
   }
 }

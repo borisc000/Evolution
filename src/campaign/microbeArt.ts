@@ -6,6 +6,7 @@ import { divisionWater, daughterNumbers } from './divisionWater.ts'
 import { drawHabitat } from './microbeHabitats.ts'
 import { annotateMicrobe, type Label } from './microbeLabels.ts'
 import { intakeArrow, metabolicCell } from './metabolicCell.ts'
+import { drawSymbioticCells } from './symbioticArt.ts'
 
 type Brush = CanvasRenderingContext2D
 type Node = Vec & { nx: number; ny: number; arc: number }
@@ -539,6 +540,10 @@ function player(c: Brush, s: Microbe, t: number, active: number, observing: bool
   return labels
 }
 
+// All stages share the same lipid spacing, carrier sites and flagellar motion.
+const cellTools = { surface, bilayer, transport, swimFilament, world }
+export type CellTools = typeof cellTools
+
 export function drawMicrobe(
   ctx: CanvasRenderingContext2D,
   state: Microbe,
@@ -547,10 +552,17 @@ export function drawMicrobe(
 ): void {
   ctx.save()
   ctx.save()
-  if (observing) ctx.globalAlpha *= state.stage === '1B' && state.metabolism ? 0.79 : 0.55
+  const symbiosis = state.stage === '1C' && state.symbiosis && state.partner
+  if (observing)
+    ctx.globalAlpha *= (state.stage === '1B' && state.metabolism) || symbiosis ? 0.79 : 0.55
   if (state.stage === '1A' && state.cycle) divisionWater(ctx, state, time, observing)
-  const active = drawHabitat(ctx, state, time)
+  const active = drawHabitat(ctx, state, time, observing)
   ctx.restore()
+  if (symbiosis) {
+    drawSymbioticCells(ctx, state, time, observing, active, cellTools)
+    ctx.restore()
+    return
+  }
   const labels = player(ctx, state, time, active, observing)
   if (observing) annotateMicrobe(ctx, state.player, labels)
   if (state.stage === '1A') daughterNumbers(ctx, state)

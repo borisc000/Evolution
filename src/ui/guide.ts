@@ -41,22 +41,22 @@ export const guide = {
   },
   '1C': {
     name: 'Célula eucariota',
-    verb: 'Integrar',
-    goal: 'Organiza el núcleo e integra un simbionte.',
+    verb: 'Captar',
+    goal: 'Reparte el ADN y el simbionte entre dos hijas.',
     detail:
-      'Mantén E junto a cada una de las cuatro nubes violetas. Cuando el núcleo esté organizado, acércate al microbio azul. Mantén el contacto y E hasta que se integre.',
-    result: 'Simbiosis estable',
+      'Mantén E sobre las nubes ámbar. Con 1 dedicas carbono al núcleo. Con 2 y E junto al microbio azul lo alimentas. Lleva al asociado al oxígeno turquesa. Alterna ambos modos hasta duplicar ADN y simbionte. Pulsa F para dividirte y elige una hija.',
+    result: 'Simbiosis heredada',
     bridge:
       'El núcleo y el simbionte ya forman parte de la célula. En la laguna tendrás que alimentarte y sobrevivir.',
   },
   '1D': {
     name: 'Protista complejo',
     verb: 'Engullir',
-    goal: 'Supera dos divisiones y forma el primer vínculo.',
+    goal: 'Tras dos divisiones, ayuda a una pariente a cruzar la zona pobre.',
     detail:
-      'Recoge partículas ámbar. Mantén E o el clic cerca de una presa azul. Usa el impulso para esquivar las embestidas rojas. Con 100 de biomasa eliges un rasgo y una hija.',
+      'Recoge partículas ámbar. Mantén E cerca de una presa azul o suelta antes del cierre para esquivar. La digestión te ralentiza. Elige una hija en cada división. Tras la segunda, enlaza con tu pariente cerca de la entrada, cruza con ella y suelta el vínculo al salir.',
     result: 'Primer vínculo',
-    bridge: 'La adhesión permite compartir energía con los miembros cercanos del linaje.',
+    bridge: 'Ambas células cruzaron la zona pobre y siguen vivas por separado.',
   },
 } satisfies Record<StageId, Record<string, string>>
 
@@ -74,7 +74,7 @@ export function routeNote(session: Session) {
       ? 'Recuperas energía en reposo en la laguna y el bosque.'
       : 'En la fosa mineral, las nubes aportan el doble de energía.'
   return path === 'light'
-    ? 'Recuperas energía más rápido en reposo.'
+    ? 'En reposo, la luz difusa ayuda a recuperar energía.'
     : 'El impulso se recarga más rápido.'
 }
 

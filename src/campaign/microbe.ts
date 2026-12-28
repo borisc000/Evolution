@@ -1,6 +1,15 @@
 import type { Vec } from '../sim/world.ts'
 import type { EarlyInput, EarlyState, MicrobeId, Readout, Route } from './types.ts'
 import {
+  canSplit,
+  hostCapacity,
+  selectSymbioticDaughter,
+  symbiosisReadout,
+  tickSplit,
+  tickSymbiosis,
+  type Symbiosis,
+} from './symbiosis.ts'
+import {
   activeTransport,
   capacity,
   metabolismReadout,
@@ -72,6 +81,7 @@ export type Microbe = EarlyState & {
   strategy?: Strategy
   depleted?: boolean
   metabolism?: Metabolism
+  symbiosis?: Symbiosis
   nucleus: number
   bond: number
   partner: Swimmer | null
@@ -259,7 +269,13 @@ function swim(s: Microbe, input: EarlyInput) {
   p.x = clamp(p.x + p.vx * DT, p.r - X, X - p.r)
   p.y = clamp(p.y + p.vy * DT, p.r - Y, Y - p.r)
 
-  if (s.cycle || s.metabolism) {
+  // Diffuse light in the 1C habitat can supply maintenance while resting.
+  // Works only before division, without feeding, active swimming or a dash.
+  if (s.symbiosis && s.route === 'light' && !moving && !input.feed && !s.pulse) {
+    s.energy = Math.min(100, s.energy + DT * 0.55)
+    return
+  }
+  if (s.cycle || s.metabolism || s.symbiosis) {
     s.energy = Math.max(0, s.energy - DT * (moving ? 1.2 : 0.58))
     return
   }
@@ -280,8 +296,10 @@ function approach(p: Swimmer | Cloud, dx: number, dy: number) {
 function gather(s: Microbe, input: EarlyInput, canAbsorb = true) {
   const prokaryote = s.stage === '1A'
   const m = s.metabolism
+  const z = s.symbiosis
   if (m) m.intake = 0
-  const limit = m ? capacity(s) : s.cycle ? maxReserve : Infinity
+  if (z) z.intake = 0
+  const limit = z ? hostCapacity : m ? capacity(s) : s.cycle ? maxReserve : Infinity
   const p = s.player
   let best = Infinity
   let selected: Cloud | null = null
@@ -307,19 +325,21 @@ function gather(s: Microbe, input: EarlyInput, canAbsorb = true) {
   if (!selected) return
   const pump = s.cycle && s.strategy === 'active' && input.feed && s.energy > 15
   let rate: number
-  if (m) rate = input.feed ? (activeTransport(s) ? 0.3 : 0.2) : 0.03
+  if (z) rate = 0.36
+  else if (m) rate = input.feed ? (activeTransport(s) ? 0.3 : 0.2) : 0.03
   else if (s.cycle) rate = input.feed ? (pump ? 0.39 : 0.26) : 0.06
   else if (prokaryote) rate = input.feed ? 0.9 : 0.29
   else rate = activeRate(s) / 3.6
   // Take the final, nearly invisible grains in the last bite so that a
   // partially cleared precursor can never become an invisible objective.
   const bite =
-    selected.remaining <= rate * DT + (m ? 1e-10 : 0.025) ? selected.remaining : rate * DT
+    selected.remaining <= rate * DT + (m || z ? 1e-10 : 0.025) ? selected.remaining : rate * DT
   const uptake = Math.min(bite, limit - s.reserve)
   selected.remaining -= uptake
-  if (prokaryote || m) {
+  if (prokaryote || m || z) {
     s.reserve += uptake
     if (m) m.intake = uptake / DT
+    if (z) z.intake = uptake / DT
     if (pump) s.energy -= uptake
   } else {
     s.nucleus = clamp(s.nucleus + uptake / 4)
@@ -328,7 +348,7 @@ function gather(s: Microbe, input: EarlyInput, canAbsorb = true) {
     s.food.splice(s.food.indexOf(selected), 1)
     s.target = null
     if (s.cycle) s.depleted = true
-    if (prokaryote || m) replenish(s)
+    if (prokaryote || m || z) replenish(s)
   }
 }
 
@@ -441,6 +461,10 @@ function symbiosis(s: Microbe, input: EarlyInput) {
 
 export function tickMicrobe(s: Microbe, input: EarlyInput): void {
   if (s.complete) return
+  if (s.symbiosis?.daughters.length) {
+    selectSymbioticDaughter(s, input)
+    return
+  }
   if (s.cycle?.daughters.length) {
     if (input.choice) {
       s.cycle.selected = input.choice
@@ -456,6 +480,14 @@ export function tickMicrobe(s: Microbe, input: EarlyInput): void {
   }
   s.time += DT
   s.active = input.feed
+  if (s.symbiosis) {
+    const splitting = s.fission > 0 || (input.divide && canSplit(s))
+    if (!splitting) swim(s, input)
+    gather(s, input, !splitting)
+    if (splitting) tickSplit(s, input)
+    else tickSymbiosis(s, input, activeRate(s))
+    return
+  }
   if (s.metabolism) {
     const energy = s.energy
     swim(s, input)
@@ -478,6 +510,7 @@ export function tickMicrobe(s: Microbe, input: EarlyInput): void {
 }
 
 export function microbeReadout(s: Microbe): Readout {
+  if (s.symbiosis) return symbiosisReadout(s)
   if (s.cycle) return cycleReadout(s)
   if (s.metabolism) return metabolismReadout(s)
   const energy = { name: 'Energía', value: s.energy, max: 100 }

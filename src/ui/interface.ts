@@ -1,3 +1,10 @@
+import {
+  partnershipActions,
+  partnershipControls,
+  partnershipPanel,
+  sampleNote,
+} from './partnership.ts'
+import { lagoonReadout } from '../sim/index.ts'
 import { currentBalance } from '../campaign/research.ts'
 import { treeButton, treePanel } from './research.ts'
 import { balancePanel } from './balance.ts'
@@ -119,10 +126,15 @@ function panel(session: Session, page: Page) {
                 'https://openstax.org/books/biology-2e/pages/22-3-prokaryotic-metabolism',
                 'OpenStax · Metabolismo procariota',
               ]
-            : null
+            : id === '1C'
+              ? ['https://doi.org/10.1101/cshperspect.a011403', 'Gray · Evolución mitocondrial']
+              : [
+                  'https://openstax.org/books/biology-2e/pages/5-4-bulk-transport',
+                  'OpenStax · Fagocitosis',
+                ]
     const extra =
       id === '1D'
-        ? 'Esquiva de lado cuando veas la línea roja. Dos divisiones desbloquean la adhesión.'
+        ? 'Esquiva de lado cuando aparezca la línea roja.'
         : id === '0A'
           ? 'El pulso amplía el alcance del campo durante unos instantes.'
           : id === '1B'
@@ -131,7 +143,7 @@ function panel(session: Session, page: Page) {
     return `<section class="manual">${close}${title('Etapa ' + id + ' · Guía de campo', info.name)}
       <div class="manual-columns"><div>
       <p>${info.detail} ${extra}</p>${metabolic}
-      <div class="discovery"><div><strong>${research.title}</strong>${research.fact}</div><div><strong>En el juego</strong>${research.model}</div>${reference ? `<a href="${reference[0]}" target="_blank" rel="noreferrer">${reference[1]} ↗</a>` : ''}</div>
+      <div class="discovery">${sampleNote(game)}<div><strong>${research.title}</strong>${research.fact}</div><div><strong>En el juego</strong>${research.model}</div>${reference ? `<a href="${reference[0]}" target="_blank" rel="noreferrer">${reference[1]} ↗</a>` : ''}</div>
       </div><div>
       ${
         entry(field ? 'Desplazar' : 'Nadar', 'WASD o flechas') +
@@ -150,6 +162,12 @@ function panel(session: Session, page: Page) {
           : '') +
         (id === '1A'
           ? entry('Crecer o reservar · Elegir hija', '1 o 2') + entry('Iniciar fisión', 'F')
+          : '') +
+        (id === '1C'
+          ? entry('Guardar o compartir · Elegir hija', '1 o 2') + entry('Iniciar división', 'F')
+          : '') +
+        (game.stage === '1D' && game.world.lagoon
+          ? entry('Enlazar o separarse', 'Q') + entry('Elegir hija', '1 o 2')
           : '') +
         entry(field ? 'Pulso' : 'Impulso', 'Espacio') +
         entry('Zoom', 'Rueda') +
@@ -189,12 +207,13 @@ function panel(session: Session, page: Page) {
   function variant(trait: Trait, n: number, action: string) {
     const [name, good, cost] = traits[trait]
     const daughter = page === 'daughter'
-    const caption = daughter ? (n === 0 ? 'Rasgo original' : 'Rasgo elegido') : good
+    const caption = daughter && !w.lagoon ? (n === 0 ? 'Rasgo original' : 'Rasgo elegido') : good
     return `<button class="choice" data-act="${action}" style="--n:${n}">
-      <canvas width="840" height="810" data-trait="${trait}"></canvas>
+      <canvas width="840" height="810" data-trait="${trait}" data-mark="${w.player.symbiont ?? 0}"></canvas>
       <span class="name"><kbd>${n + 1}</kbd>${name}</span>
+      ${daughter && w.lagoon ? `<span class="inheritedTrait">${trait === c.trait ? 'Rasgo parental' : 'Variación'} · ${Math.floor(w.daughters[n].energy)} de energía</span>` : ''}
       <span class="benefit">${caption}</span>
-      ${daughter ? '' : `<span class="cost">${cost}</span>`}
+      ${daughter && !w.lagoon ? '' : `<span class="cost">${cost}</span>`}
     </button>`
   }
   switch (page) {
@@ -211,25 +230,26 @@ function panel(session: Session, page: Page) {
     case 'daughter':
       return `<div class="selection">
         ${title('Generación ' + num(c.generation + 1), '¿A qué hija seguirás?')}
-        <p>La otra vivirá por su cuenta. Encuéntrala en el mapa de tu linaje.</p>
+        <p>La otra hija seguirá nadando por su cuenta. Tab muestra a ambas en el mapa.</p>
         <div class="choices pair">${w.daughters.map((d, i) => variant(d.trait, i, String(i))).join('')}</div>
         <p class="fine">Elige con el ratón o con las teclas 1 y 2</p>
       </div>`
     case 'science': {
+      const l = w.lagoon
       const relatives = w.family.slice().sort((a, b) => a.id - b.id)
-      return `<section class="science">${close}${title('Microscopio · Tiempo detenido', habitatAt(c))}
+      return `<section class="science kinship">${close}${title('Microscopio · Tiempo detenido', habitatAt(c))}
       <canvas id="map" width="1050" height="490"></canvas>
-      <div class="legend"><span>Tú</span><span>Linaje</span><span>Presas</span><span>Cazadores</span></div>
+      <div class="legend"><span>Tú</span><span>Linaje</span><span>Presas</span><span>Cazadores</span>${l?.passage ? '<span class="corridor">Zona pobre</span>' : ''}${l?.partner ? '<span class="assigned">Pariente</span>' : ''}</div>
       <div class="readings">
         <div>${entry('Célula', traits[c.trait][0])}${entry('Energía', Math.floor(c.energy) + ' / 100')}${entry('Biomasa', Math.floor(c.biomass) + ' / 100')}</div>
         <div>${entry('Generación', num(c.generation))}${entry('Capturas', String(w.meals))}${entry('Divisiones', String(w.divisions))}</div>
       </div>
-      <div class="data objective"><span>Objetivo</span><strong>${w.adhesion ? 'Comparte energía con tu linaje' : w.divisions === 0 ? 'Alcanza 100 de biomasa' : 'Completa la segunda división'}</strong></div><p class="lineage">${relatives.length ? 'Familia activa · ' + relatives.map((f) => traits[f.trait][0] + ' G' + num(f.generation)).join(' · ') : 'Aún no hay otras células de tu linaje en la laguna.'}</p>
-      ${metabolic}${button('return', 'Volver · Tab', true)}</section>`
+      <div class="data objective"><span>Objetivo</span><strong>${w.lagoon ? lagoonReadout(w).hint : w.adhesion ? 'Comparte energía con tu linaje' : w.divisions === 0 ? 'Alcanza 100 de biomasa' : 'Completa la segunda división'}</strong></div><p class="lineage">${relatives.length ? 'Familia activa · ' + relatives.map((f) => traits[f.trait][0] + ' G' + num(f.generation) + (f.id === l?.partner ? ' ✧' : '')).join(' · ') : 'Aún no hay otras células de tu linaje en la laguna.'}</p>
+      <p class="inherited">${l ? (c.symbiont === 2 ? 'Simbionte II · Réplica' : 'Simbionte I · Original') : ''}${path ? ' · ' + routeName[path] : ''}</p>${button('return', 'Volver · Tab', true)}</section>`
     }
     case 'won':
       return `<section><div class="helix">${icon('dna')}</div>${title((practice ? 'Práctica' : session.active === session.legacy ? 'Partida clásica' : 'Campaña completada') + ' · Hito 1D', 'Primer vínculo')}
-        <p>Tu linaje desarrolló la adhesión. Acércate a una célula de tu familia para compartir energía cuando vuestras reservas sean distintas.</p>
+        <p>${w.lagoon?.passage ? 'Las dos células cruzaron la zona pobre, se separaron y siguen vivas. Puedes volver a enlazarlas con Q mientras exploras.' : 'Tu linaje desarrolló la adhesión. Acércate a una pariente para compartir energía.'}</p>
         <p>${summary}</p>${button('return', 'Seguir explorando', true) + button('stages', 'Ver etapas') + returnTrip}</section>`
     case 'lost':
       return `<section>${title('Etapa 1D · Protista complejo', 'Linaje extinto')}
@@ -276,10 +296,50 @@ function map(w: World, canvas: HTMLCanvasElement) {
     )
     ctx.fill()
   }
+  const passage = w.lagoon?.passage
+  const x = (p: Vec) => ((p.x / HALF_WIDTH + 1) * W) / 2
+  const y = (p: Vec) => 50 + ((p.y / HALF_HEIGHT + 1) * (H - 50)) / 2
+  if (passage) {
+    const a = x(passage.start),
+      b = x(passage.end),
+      h = (passage.halfWidth * (H - 50)) / (2 * HALF_HEIGHT)
+    const mid = y(passage.start)
+    ctx.fillStyle = '#ffbe6736'
+    ctx.fillRect(a, mid - h, b - a, 2 * h)
+    ctx.strokeStyle = '#f7c07a'
+    ctx.strokeRect(a, mid - h, b - a, 2 * h)
+    ctx.setLineDash([])
+    ctx.lineWidth = 4
+    const sign = Math.sign(b - a)
+    for (let i = 1; i <= 4; i++) {
+      const u = a + ((b - a) * i) / 5
+      ctx.beginPath()
+      ctx.moveTo(u - sign * 8, mid - 10)
+      ctx.lineTo(u + sign * 5, mid)
+      ctx.lineTo(u - sign * 8, mid + 10)
+      ctx.stroke()
+    }
+  }
   w.food.forEach((p) => dot(p, '#f9c964a3', 2))
   w.prey.forEach((p) => dot(p, '#70cbea', 5))
   w.hunters.forEach((p) => dot(p, '#ff685c', 10))
-  w.family.forEach((p) => dot(p, '#c9a3ff', 11))
+  w.family.forEach((p) => {
+    if (p.id === w.lagoon?.partner) {
+      ctx.strokeStyle = '#a6e9ff'
+      ctx.lineWidth = 3
+      ctx.setLineDash([])
+      ctx.beginPath()
+      ctx.arc(x(p), y(p), 19, 0, 2 * Math.PI)
+      ctx.stroke()
+      if (w.lagoon.linked) {
+        ctx.beginPath()
+        ctx.moveTo(x(w.player), y(w.player))
+        ctx.lineTo(x(p), y(p))
+        ctx.stroke()
+      }
+    }
+    dot(p, '#c9a3ff', 11)
+  })
   dot(w.player, '#9fffdf50', 26)
   dot(w.player, '#80ffce', 14)
   dot(w.player, '#ffffff', 6)
@@ -302,11 +362,11 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
         <div><span id="mintCount"></span><span id="amberCount"></span></div>
         <div id="segments"></div>
       </div>
-      ${cyclePanel}${substratePanel}<div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
+      ${cyclePanel}${substratePanel}${partnershipPanel}<div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
         <header id="state"></header>
         <div id="note"></div>
         <div id="capture" hidden><i></i></div>
-        ${cycleActions}<div id="pathways" hidden>
+        ${cycleActions}${partnershipActions}<div id="pathways" hidden>
           <button data-act="light"><kbd>1</kbd><span>Fototrofía<small>Sigue la luz y guarda carbono para la sombra.</small></span></button>
           <button data-act="mineral"><kbd>2</kbd><span>Quimiolitotrofía<small>Busca el cruce del donador y el aceptor.</small></span></button>
         </div>
@@ -328,6 +388,7 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
       <span><kbd>Rueda</kbd> Zoom</span>
     </div>${passagePanel}`
   const metabolic = metabolicHud(hud, project),
+    partnership = partnershipControls(hud),
     cycle = cycleControls(hud),
     passage = passageControls(hud)
   const byId = (id: string) => document.getElementById(id)!
@@ -402,18 +463,27 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
       }
       ctx.rotate(trait === 'filter' ? -Math.PI / 2 : trait === 'armor' ? -0.58 : -0.76)
       ctx.scale(s, s)
-      drawCell(ctx, now / 1000, trait, 0, active ? 0.95 : 0.25)
+      drawCell(ctx, now / 1000, trait, 0, active ? 0.95 : 0.25, 0, undefined, {
+        symbiont: surface.dataset.mark === '2' ? 2 : surface.dataset.mark === '1' ? 1 : undefined,
+      })
       ctx.restore()
     }
   }
-  function meter(el: HTMLElement, name: string, value: number, max = 100) {
+  function meter(el: HTMLElement, name: string, value: number, max = 100, precise = false) {
     const p = el.parentElement!
-    const n = Math.max(0, Math.min(max, max === 100 ? Math.floor(value + 1e-7) : value))
+    const n = Math.max(
+      0,
+      Math.min(
+        max,
+        max === 100 ? (precise ? Number(value.toFixed(1)) : Math.floor(value + 1e-7)) : value,
+      ),
+    )
     const label = metrics[el === energy ? 0 : 1]
     put(label, name)
     const text =
       max === 100
-        ? String(n) + (hud.classList.contains('crossing') ? ' %' : '')
+        ? (precise ? n.toFixed(1).replace('.', ',') : String(n)) +
+          (hud.classList.contains('crossing') ? ' %' : '')
         : String(n).replace('.', ',') + ' / ' + max
     if (p.getAttribute('aria-label') !== name) p.setAttribute('aria-label', name)
     if (p.getAttribute('aria-valuemax') !== String(max))
@@ -433,6 +503,7 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
     hud.classList.toggle('crossing', !!ch?.membrane)
     cycle.hide()
     metabolic.describe(session.active)
+    partnership.describe(game)
     byId('mixture').hidden = game.stage !== '0A' || !game.assembly
     passage.countdown(0)
     byId('book').hidden = true
@@ -496,6 +567,9 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
     if (game.stage === '1A' && game.cycle) {
       meter(mass, 'Biomasa', game.biomass)
       cycle.update(game)
+    } else if (game.stage === '1C' && game.symbiosis) {
+      meter(mass, second.name, Number(second.value.toFixed(1)), second.max)
+      partnership.update(game)
     } else meter(mass, second.name, second.value, second.max)
     if (game.stage === '0B' && game.channel?.membrane) {
       const ch = game.channel
@@ -525,7 +599,7 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
     )
     pathways.hidden = !select
     advance.hidden = !game.complete
-    route.hidden = !game.route || game.stage === '1B'
+    route.hidden = !game.route || game.stage === '1B' || (game.stage === '1C' && !!game.fission)
     if (game.route) put(route, routeName[game.route])
     hud.classList.toggle('achieved', game.complete)
     capture.parentElement!.hidden = game.complete || select
@@ -597,21 +671,25 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
         (h) =>
           (h.state === 'warn' || h.state === 'attack') && Math.hypot(h.x - c.x, h.y - c.y) < 700,
       )
+      const goal = w.lagoon && lagoonReadout(w)
+      if (w.lagoon) partnership.protozoan(w)
       const [title, line] = threat
         ? ['Peligro', 'Usa Espacio para esquivar la embestida.']
-        : c.feeding
-          ? ['Fagocitosis', 'Mantén E o el clic hasta completar la captura.']
-          : nearby
-            ? ['Presa al alcance', 'Mantén E para engullir a la presa azul.']
-            : c.energy < 30
-              ? ['Energía baja', 'Busca una nube ámbar para recuperar energía.']
-              : w.adhesion
-                ? ['Adhesión', 'Acércate a tu linaje para intercambiar energía.']
-                : [
-                    'División celular',
-                    'Absorbe las partículas ámbar hasta llegar a 100 de biomasa.',
-                  ]
-      if (state.textContent !== title) {
+        : goal && (w.divisions >= 2 || c.vacuole || c.feeding || (!nearby && c.energy >= 30))
+          ? [goal.status, goal.hint]
+          : c.feeding
+            ? ['Fagocitosis', 'Mantén E o el clic hasta completar la captura.']
+            : nearby
+              ? ['Presa al alcance', 'Mantén E para engullir a la presa azul.']
+              : c.energy < 30
+                ? ['Energía baja', 'Busca una nube ámbar para recuperar energía.']
+                : w.adhesion
+                  ? ['Adhesión', 'Acércate a tu linaje para intercambiar energía.']
+                  : [
+                      'División celular',
+                      'Absorbe las partículas ámbar hasta llegar a 100 de biomasa.',
+                    ]
+      if (state.textContent !== title || note.textContent !== line) {
         state.textContent = title
         note.textContent = line
         state.classList.toggle('warning', threat)
@@ -620,14 +698,14 @@ export function interfaceLayer(action: (key: string) => void, project: (p: Vec) 
       capture.style.transform = 'scaleX(' + c.feeding + ')'
       const generation = num(c.generation)
       if (gen.textContent !== generation) gen.textContent = generation
-      meter(energy, 'Energía disponible', c.energy)
+      meter(energy, 'Energía disponible', c.energy, 100, w.lagoon?.linked)
       meter(mass, 'Biomasa', c.biomass)
       energy.classList.toggle('low', c.energy < 22)
       if (region.textContent !== biome) {
         region.textContent = biome
         if (started) say(biome, 1500)
       }
-      const cooldown = DASH_COOLDOWN * (w.bonus === 'mobility' ? 0.7 : 1)
+      const cooldown = DASH_COOLDOWN * (w.bonus === 'mobility' ? 0.7 : 1) * (c.vacuole ? 1.35 : 1)
       boost.style.setProperty('--charge', Math.max(0, 1 - c.cooldown / cooldown) * 100 + '%')
       boost.classList.toggle('charging', c.cooldown > 0)
       feeding.classList.toggle('on', feed)

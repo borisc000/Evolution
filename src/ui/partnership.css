@@ -1,0 +1,218 @@
+#hud:is([data-stage='1C'], [data-stage='1D']) .lifeline {
+  font-size: clamp(14px, min(1.17vw, 1.98vh), 21px);
+  padding-block: clamp(16px, 3.7vh, 48px);
+}
+#hud[data-stage='1C'] #stageName {
+  margin-bottom: 1em;
+}
+#hud[data-stage='1D'] #generation {
+  margin-bottom: 1.25em;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) .metric {
+  row-gap: 0.38em;
+  margin-bottom: 0.89em;
+}
+#hud[data-stage='1C'] #energy {
+  background: var(--mint);
+}
+#hud[data-stage='1C'] .metric:not(.matter) span {
+  color: var(--mint);
+}
+#hud[data-stage='1C'] #mass {
+  background: #ffc270;
+}
+#hud[data-stage='1C'] .matter span {
+  color: #ffc270;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) #activity {
+  margin: 0.9em 0;
+  padding-top: 0.95em;
+  min-height: 0;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) #note {
+  margin-top: 0.5em;
+  line-height: 1.43;
+  font-size: 0.96em;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) #route {
+  margin-top: 0.85em;
+  font-size: 0.8em;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) #bonus {
+  margin-top: 0.91em;
+  padding-top: 0.78em;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) footer > button {
+  padding-block: 0.44em;
+}
+#hud:is([data-stage='1C'], [data-stage='1D']) footer nav {
+  margin-top: 0.55em;
+  padding-top: 0.7em;
+}
+.progressRow {
+  --track: #8dd9ff;
+  display: grid;
+  align-items: center;
+  margin-block: 0.65em;
+  grid-template-columns: 6.8em 1fr 3.6em;
+  gap: 0.35em;
+  font-size: 0.88em;
+  color: #deecf2;
+}
+.progressRow.host {
+  --track: #d2b9ff;
+}
+.progressRow.across {
+  --track: var(--mint);
+}
+.progressRow.strain {
+  --track: #ffc270;
+}
+.danger .progressRow.strain {
+  --track: #ff917c;
+}
+.progressRow div {
+  height: 4px;
+  background: #30525e;
+}
+.progressRow i {
+  display: block;
+  transform-origin: left;
+  height: 100%;
+  background: var(--track);
+}
+.progressRow b {
+  text-align: right;
+  font: 1em var(--mono);
+  color: var(--track);
+}
+#air,
+#ancestry,
+#transport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35em;
+  margin-top: 1em;
+  font-size: 0.83em;
+  color: #b5d3dd;
+}
+#ancestry {
+  margin-top: 0.2em;
+}
+:is(#air, #ancestry, #transport) b {
+  font: 1em var(--mono);
+  color: #a0dcf8;
+}
+#air.flowing b,
+#transport b {
+  color: var(--mint);
+}
+#sharing {
+  display: flex;
+  gap: 0.48em;
+}
+#sharing button,
+#linkKin {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  color: #d9eeef;
+  border: 1px solid #668c97a3;
+  border-radius: 6px;
+  font-size: 0.89em;
+  padding: 0.68em 0.48em;
+  margin-top: 0.94em;
+}
+#sharing button:is(:hover, [aria-pressed='true']),
+#linkKin:hover,
+#linkKin.ready {
+  color: var(--mint);
+  border-color: #82d9bdab;
+  background: #164844;
+}
+#sharing button + button:is(:hover, [aria-pressed='true']) {
+  color: #abdeff;
+  background: #163f54;
+  border-color: #82c8ffa3;
+}
+#linkKin {
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: 0.8em;
+}
+#hud :is(#sharing, #linkKin) kbd {
+  font: 0.93em var(--mono);
+  padding: 0.08em 0.3em;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+#hud[data-stage='1C'] #offspring button {
+  padding-block: 0.45em;
+}
+#modal .legend .corridor:before {
+  background: #ffc270;
+  border-radius: 1px;
+}
+#modal .legend .assigned:before {
+  background: #a6e9ff;
+}
+.inheritedTrait {
+  color: #bfdbed;
+  font: clamp(13px, 1vw, 17px) var(--mono);
+  margin-top: 0.7em;
+}
+#modal .kinship .data {
+  padding-block: 0.45em;
+}
+#modal .kinship .objective {
+  gap: 1em;
+}
+#modal .kinship .lineage {
+  line-height: 1.5;
+}
+#modal .kinship .legend {
+  margin-bottom: 0.8em;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+#modal .kinship .row {
+  margin-top: 0.72em;
+}
+@media (max-height: 800px) {
+  #hud:is([data-stage='1C'], [data-stage='1D']) .lifeline {
+    padding-block: 16px;
+    font-size: 14px;
+  }
+  #hud:is([data-stage='1C'], [data-stage='1D']) #stageName {
+    font-size: 22px;
+  }
+  #hud:is([data-stage='1C'], [data-stage='1D']) #bonus small,
+  #hud:is([data-stage='1C'], [data-stage='1D']) #rate {
+    display: none;
+  }
+  #hud:is([data-stage='1C'], [data-stage='1D']) footer > button {
+    padding-block: 0.34em;
+  }
+  #modal .kinship {
+    padding-block: 18px;
+  }
+  #modal .kinship .lineage {
+    margin: 0.45em auto;
+  }
+  #modal .kinship .inherited {
+    margin: 0.3em auto;
+    font-size: 13px;
+  }
+  #modal .kinship #map {
+    max-height: 31vh;
+  }
+  #modal .kinship h1 {
+    margin-bottom: 0.4em;
+  }
+  #modal .kinship .legend {
+    margin: 0.45em auto;
+  }
+}

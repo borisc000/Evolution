@@ -1,9 +1,11 @@
 import * as T from 'three'
 import type { Early, Simulation } from '../campaign/index.ts'
 import { boundary, landmark, passageCopy, passagePose, type CameraPose } from './passage.ts'
+import { symbioticFocus } from '../campaign/symbioticArt.ts'
 import { precursors } from './precursors.ts'
 import { water } from './water.ts'
 import { tracers } from './tracers.ts'
+import { markPassage, type Poses } from './kinship.ts'
 import { annotate } from './annotations.ts'
 import { garden, actors } from './specimens.ts'
 import { nutrients } from './food.ts'
@@ -79,7 +81,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       Math.abs(q.y - y) < (height * 0.5) / scale + 280
     )
   }
-  function mark(w: World, pose: Parameters<typeof annotate>[1], started: boolean) {
+  function mark(w: World, pose: Poses, started: boolean) {
     ctx.clearRect(0, 0, width, height)
     const c = w.player,
       cx = X(c.x),
@@ -143,9 +145,10 @@ export function microscope(canvas: HTMLCanvasElement) {
       ctx.stroke()
       ctx.restore()
     }
+    if (w.lagoon) markPassage(ctx, w, pose, reduced ? 0 : time, scale, cx, cy, width, height, scope)
     for (const f of w.family) {
       if (!inFrame(f)) continue
-      if (w.adhesion && Math.hypot(f.x - c.x, f.y - c.y) < 225) {
+      if (!w.lagoon && w.adhesion && Math.hypot(f.x - c.x, f.y - c.y) < 225) {
         ctx.save()
         ctx.lineWidth = 1
         ctx.strokeStyle = '#86ffdf8c'
@@ -166,7 +169,21 @@ export function microscope(canvas: HTMLCanvasElement) {
       ctx.fillStyle = '#b8f3ed'
       ctx.textAlign = 'center'
       ctx.font = '600 12px "Manrope Variable", sans-serif'
-      ctx.fillText('Gen. ' + f.generation, X(f.x), Y(f.y) - 115 * scale)
+      if (scope < 0.35) {
+        const mate = w.lagoon?.partner === f.id
+        ctx.save()
+        ctx.font = '650 13px "Manrope Variable",sans-serif'
+        const label = (mate ? 'Pariente · ' : '') + 'Gen. ' + f.generation
+        const tx = X(f.x),
+          ty = Y(f.y) - 113 * scale
+        ctx.lineWidth = 4
+        ctx.lineJoin = 'round'
+        ctx.strokeStyle = '#021d27dc'
+        ctx.strokeText(label, tx, ty)
+        ctx.fillStyle = mate ? '#a6e9ff' : '#ccbaff'
+        ctx.fillText(label, tx, ty)
+        ctx.restore()
+      }
     }
     if (c.hurt > 0 && !reduced) {
       const vignette = ctx.createRadialGradient(cx, cy, 60, cx, cy, Math.max(width, height) * 0.68)
@@ -199,7 +216,7 @@ export function microscope(canvas: HTMLCanvasElement) {
         ctx.restore()
       }
     }
-    annotate(ctx, pose, c.trait, cx, cy, scale, width, height, scope)
+    annotate(ctx, pose, c.trait, cx, cy, scale, width, height, scope, c.symbiont)
     if (scope > 0.3 || c.feeding > 0 || !w.family.length) return
     const bob = reduced ? 0 : Math.sin(time * 3) * 3
     const top =
@@ -238,11 +255,12 @@ export function microscope(canvas: HTMLCanvasElement) {
 
   function renderEarly(game: Early, dt: number, observing: boolean) {
     time += observing ? dt / 2 : dt
-    const target = observing ? closeUp : magnification
+    const separating = game.stage === '1C' && !!game.symbiosis && game.fission > 0
+    const target = observing ? (separating ? Math.min(1.79, closeUp) : closeUp) : magnification
     const damp = (a: number, b: number) => (initial || reduced ? b : T.MathUtils.damp(a, b, 12, dt))
     zoom = damp(zoom, target)
-    const f = early.focus(game)
-    const follow = observing ? 1 : T.MathUtils.smoothstep(zoom, 1, 1.45)
+    const f = game.stage === '1C' && game.symbiosis ? symbioticFocus(game) : early.focus(game)
+    const follow = observing || separating ? 1 : T.MathUtils.smoothstep(zoom, 1, 1.45)
     x = damp(x, f.x * follow)
     y = damp(y, f.y * follow)
     scale = Math.min(height / 735, width / 930) * zoom
@@ -306,11 +324,18 @@ export function microscope(canvas: HTMLCanvasElement) {
     y = poseOverride?.y ?? (initial ? goalY : damp(goalY, y, 7))
     initial = false
     project(spanX, spanY)
-    backdrop(x, y, spanX, spanY, time)
+    backdrop(x, y, spanX, spanY, time, w.lagoon?.passage)
     flora(time, x, y, scope)
     flow(w, elapsed, time, ratio * quality * scale, inFrame)
     food(w, time, ratio * quality * scale, inFrame)
-    const pose = drawActors(time, c, w.family.filter(inFrame), w.hunters.filter(inFrame), w.food)
+    const pose = drawActors(
+      time,
+      c,
+      w.family.filter(inFrame),
+      w.hunters.filter(inFrame),
+      w.food,
+      w.lagoon?.partner,
+    )
     renderer.render(scene, camera)
     mark(w, pose, started)
   }

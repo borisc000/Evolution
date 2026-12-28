@@ -1,12 +1,36 @@
 # Evolution · Del origen al protista
 
-Juego de evolución para navegador de escritorio, hecho con Three.js y TypeScript. La campaña empieza con partículas libres y termina cuando dos generaciones de protistas pueden intercambiar energía.
+Juego de evolución para navegador de escritorio, hecho con Three.js y TypeScript. La campaña empieza con partículas libres y termina cuando dos protistas emparentados cruzan una zona pobre y sobreviven al separarse.
 
-**[Descargar Evolution 0.6.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/microscopio.png)
+**[Descargar Evolution 0.7.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver las seis etapas](docs/capturas/etapas.png) · [Abrir el microscopio](docs/capturas/vacuola.png)
 
 Guarda `Evolution.html` y ábrelo en un navegador de escritorio con WebGL 2 y aceleración gráfica. El juego incluye sus recursos en ese archivo y funciona sin conexión.
 
-![La célula obtiene energía en el cruce entre un donador y un aceptor de electrones](docs/capturas/interfaz.png)
+## 0.7 · Simbiosis y linaje
+
+Pulsa **G** para practicar una etapa sin alterar tu campaña. En la web puedes ir directamente a `/?practice=1C` o `/?practice=1D`. **V** acerca el microscopio, **H** explica la observación actual y **T** muestra los rasgos heredados.
+
+![Un microbio aerobio recibe carbono y devuelve energía al hospedador en una zona con oxígeno](docs/capturas/simbionte.png)
+
+### 1C · Dos genomas, dos hijas
+
+1. **Organiza la envoltura.** Recoge carbono de las nubes ámbar con **E**. En modo **1 · Guardar**, mantén E para invertir las reservas en tu célula. Alterna entre ambas tareas cuando una de las estructuras alcance el 50 %.
+2. **Alimenta al asociado.** Activa **2 · Compartir** y mantén **E** cerca del microbio azul. Llévalo a los pares de puntos turquesa. Si le falta oxígeno puede guardar alimento, pero la respiración aerobia se detiene. Observa los flujos de carbono y energía al entrar y salir de la zona.
+3. **Duplica y reparte.** Tras completar el núcleo y la asociación, usa 1 y 2 para [copiar el ADN y duplicar el simbionte](docs/capturas/replica.png). Con ambas copias, 20 de energía y 1 de carbono, pulsa **F**. Separa las [dos hijas](docs/capturas/reparto.png) y elige una con el ratón o el teclado.
+4. **Sigue la marca.** La hija 1 recibe el simbionte original con un anillo blanco y el 56 % de la energía restante. La hija 2 recibe la réplica con dos anillos y el 56 % del carbono. Esa marca identifica la rama del simbionte en 1D. Cada unidad de carbono heredada aporta cuatro unidades de biomasa inicial.
+
+El origen bacteriano de las mitocondrias tiene amplio respaldo. El orden de aparición del núcleo y de la endosimbiosis sigue en discusión. La secuencia de 1C propone un escenario ficticio. Tanto los anillos como los tiempos de replicación y el intercambio de energía son convenciones de juego.
+
+### 1D · El primer vínculo
+
+- **Captura y digestión.** Mantén **E** o el clic junto a una presa azul. Si aparece un cazador puedes soltarla antes del cierre. Una vez en la [vacuola](docs/capturas/vacuola.png), la presa limita la velocidad y la fuerza del impulso. Sus nutrientes se incorporan al terminar la digestión.
+- **Variación heredable.** Al reunir 100 de biomasa y terminar la digestión verás [dos hijas con sus rasgos y costes](docs/capturas/rasgos.png). Elige a cuál seguir. Su hermana busca alimento, evita ataques y puede dividirse por su cuenta. Si pierdes a tu célula, continúas con una pariente viva.
+- **Cooperación.** Tras dos divisiones en la laguna, busca a la pariente marcada en el [mapa de Tab](docs/capturas/parentesco.png). Acércate y pulsa **Q**. Entra por la puerta ámbar. Sigue la flecha hasta que ambas crucen la puerta verde. Un impulso brusco puede romper el vínculo. Si eso ocurre, vuelve a enlazarte y repite el cruce desde la entrada.
+- **Separación.** Pulsa **Q** en la otra orilla para separarte con ambas células vivas. Puedes seguir explorando tras completar la campaña y formar otros vínculos temporales.
+
+![Dos hermanas avanzan por el paso pobre en nutrientes con un vínculo entre las membranas](docs/capturas/vinculo.png)
+
+La flecha ámbar del vínculo señala el sentido del intercambio. Se transfiere energía desde la célula con mayor reserva, con un máximo de seis unidades por segundo. Lo que cede una lo recibe la otra. El modelo simplifica el transporte de alimento y permite explorar la cooperación entre organismos autónomos.
 
 ## 0.6 · Energía, carbono y herencia
 
@@ -78,8 +102,8 @@ Para ir directamente a la protocélula, abre **G** y elige **0B**. En la versió
 | [0B · Protocélula](docs/capturas/vesicula.png) | Cierra los 20 segmentos, elige la permeabilidad y cruza las tres corrientes. | La reserva final alimenta el crecimiento en 1A. |
 | [1A · Célula procariota](docs/capturas/division.png) | Crece, reparte las dos copias del ADN e inicia la fisión. | La hija elegida conserva su posición, energía y carbono. |
 | [1B · Especialización metabólica](docs/capturas/eleccion.png) | Reúne carbono y energía, resiste la corriente y completa el crecimiento. | El metabolismo se conserva en 1C y 1D. |
-| [1C · Célula eucariota](docs/capturas/simbionte.png) | Reúne cuatro nubes violetas para organizar el núcleo. Mantén E cerca del microbio azul hasta integrarlo. | El núcleo y el endosimbionte permanecen visibles en el protista. |
-| [1D · Protista complejo](docs/capturas/evolution.png) | Aliméntate, esquiva a los cazadores y completa dos divisiones en la laguna. | Se desbloquea la adhesión. Puedes seguir explorando y compartir energía con tu linaje. |
+| [1C · Célula eucariota](docs/capturas/simbionte.png) | Organiza el núcleo, alimenta al asociado, replica ambos y completa el reparto. | La hija elegida conserva su energía, transforma su reserva en biomasa y transmite el marcador del simbionte. |
+| [1D · Protista complejo](docs/capturas/evolution.png) | Sigue dos divisiones y acompaña a una pariente por la zona pobre. | La pareja puede separarse y sobrevivir. El linaje sigue activo tras el hito. |
 
 La secuencia condensa procesos biológicos en hitos de juego. El número de partículas, los tiempos y el orden de aparición de las estructuras son decisiones de diseño. La evolución real tiene múltiples ramificaciones y el origen de la vida sigue siendo un campo de investigación.
 
@@ -104,10 +128,6 @@ Solo puedes elegir una vez por etapa. La elección se guarda al recargar y termi
 
 Con fototrofía, el reposo recupera energía más rápido en 1C y permite recargar en la laguna y el bosque de algas en 1D. Con quimiolitotrofía, el impulso se recarga antes en 1B y 1C. En 1D las nubes de alimento de la fosa mineral aportan el doble de energía. En las dos últimas etapas se aplican estos efectos simplificados.
 
-### Supervivencia en 1D
-
-Mantén E junto a una presa azul para engullirla. Cruza de lado la trayectoria roja de un cazador usando el impulso. Con 100 de biomasa [eliges un rasgo](docs/capturas/rasgos.png) para una hija y decides a cuál seguir. La otra busca alimento, esquiva cazadores y puede reproducirse por su cuenta. Si pierdes tu célula, continúas con un familiar vivo. Tras la segunda división, dos células próximas del linaje pueden compartir energía cuando sus reservas son distintas. Un punto señala la dirección del intercambio.
-
 ## Controles y guardado
 
 | Acción | Control |
@@ -118,10 +138,12 @@ Mantén E junto a una presa azul para engullirla. Cruza de lado la trayectoria r
 | Apuntar a una presa en 1D | Mantener el clic izquierdo sobre ella |
 | Pulso en 0A y 0B, impulso desde 1A | Espacio |
 | Crecer o reservar carbono en 1A | 1 o 2 |
-| Iniciar la fisión en 1A | F |
+| Guardar o compartir carbono en 1C | 1 o 2 |
+| Iniciar la división en 1A o 1C | F |
+| Unir o soltar el vínculo en 1D | Q |
 | Avanzar tras un hito u omitir la transición | Enter o botón del panel |
 | Consultar la ventaja de etapa | R |
-| Elegir ventaja, membrana, metabolismo, rasgo o hija | Clic o teclas numéricas |
+| Elegir ventaja, membrana, metabolismo o hija | Clic o teclas numéricas |
 | Microscopio a media velocidad | V |
 | Árbol del linaje | T |
 | Balance celular de 1B, también en etapas posteriores | B |
@@ -132,6 +154,8 @@ Mantén E junto a una presa azul para engullirla. Cruza de lado la trayectoria r
 | Ayuda de la etapa, sonido, pausa | H, M, Esc |
 
 La campaña se guarda en el navegador cada pocos segundos, al pausar y al avanzar. Cada navegador y origen mantiene su propio guardado si permite almacenamiento local. **G** permite practicar otra etapa sin modificar la campaña. La práctica es temporal. Si existe una partida compatible de la versión 0.2 en el mismo navegador y origen, también puedes abrirla por separado desde ese menú.
+
+Una campaña de 0.6 en 1C conserva el progreso del núcleo, del asociado y de las reservas. Si ya terminó la etapa, avanza directamente. En 1D se conservan las victorias y las ramas vivas. Si la partida estaba en la selección de rasgo, pasa a la elección entre dos hijas con variantes ya asignadas.
 
 En las partidas de 0.55 que ya están en 1B se mantienen ruta, energía, carbono, posición, biomasa y tiempo. Los guardados con 1B terminada pueden avanzar. Las observaciones se registran a partir de esta versión.
 
@@ -153,6 +177,8 @@ La concentración exterior depende de la distancia al centro de una nube en movi
 
 Los porcentajes expresan concentraciones relativas a una referencia del juego. Una unidad por segundo equivale a cien puntos porcentuales por segundo. El pulso, las ventajas, el último agregado protegido y la conversión de reserva a sustrato de 1A son reglas de juego. Una reserva del 50 % aporta dos unidades de sustrato. Las imágenes moleculares son esquemáticas.
 
+- [Mitochondrial Evolution · Michael W. Gray](https://doi.org/10.1101/cshperspect.a011403)
+- [Transporte en masa y fagocitosis · OpenStax Biology 2e](https://openstax.org/books/biology-2e/pages/5-4-bulk-transport)
 - [Metabolismo procariota · OpenStax Biology 2e](https://openstax.org/books/biology-2e/pages/22-3-prokaryotic-metabolism)
 - [ATP y trabajo celular · OpenStax Biology 2e](https://openstax.org/books/biology-2e/pages/6-4-atp-adenosine-triphosphate)
 - [El origen de la vida celular · Schrum, Zhu y Szostak](https://doi.org/10.1101/cshperspect.a002212)
@@ -176,9 +202,20 @@ npm run dev
 | `npm run preview` | Sirve el último build localmente |
 | `npm run portable` | Genera `portable/index.html`, un único archivo para abrir sin servidor |
 
-La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.6.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
+La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.7.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
 
-Para medir el coste gráfico, añade `?tracers=2000` o `?tracers=10000` a la URL. Cambia el número de trazadores ambientales de Three.js en 0A–1C. El valor habitual es 4500. Las partículas de soluto y los cálculos de concentración son independientes de este ajuste.
+Para medir el coste gráfico, añade `?tracers=2000` o `?tracers=10000` a la URL. Cambia el número de trazadores ambientales de Three.js en toda la campaña. Los valores habituales son 4.500 en 0A–1C y 17.300 en 1D. Las partículas de soluto y los cálculos de concentración son independientes de este ajuste.
+
+### Comprobaciones de 0.7
+
+Los recorridos automáticos con semilla 43 miden tiempo simulado sin pausas. El ritmo con jugadores aún está por comprobar.
+
+| Recorrido | 1C | 1D |
+|---|---:|---:|
+| Luz, integración rápida y simbionte original | 4 min 11 s | 5 min 40 s |
+| Interfaz química, impulso frecuente y réplica | 4 min 36 s | 5 min 06 s |
+
+En Chromium a 1920 × 1080 con SwiftShader, las medias de 60 intervalos fueron de 42,8 y 46,7 ms por cuadro en 1C con 2.000 y 10.000 trazadores, respectivamente. En 1D fueron de 57,2 y 54,7 ms. Es una medición por software con variación entre ejecuciones. Falta validar 60 fps en una GPU física. Los mismos controles produjeron estados idénticos con ambas densidades de trazadores.
 
 ### Comprobaciones de 0.6
 
@@ -196,9 +233,9 @@ La campaña retoma el [boceto inicial](docs/conceptos/boceto.png). Las [notas de
 
 ## Extender la campaña
 
-- `src/campaign/index.ts` coordina las etapas, los hitos, las transferencias entre simulaciones y los guardados. Las asociaciones reversibles de 0A se calculan en `assembly.ts`. La abertura de 0B se forma en `origin.ts`, la travesía se simula en `channel.ts` y el intercambio en `exchange.ts`. Las etapas 1A–1C se encuentran en `microbe.ts`. El ciclo de 1A y el reparto de reservas están en `cycle.ts`. En 1B, `metabolism.ts` calcula los aportes y la crisis. `research.ts` registra los hallazgos y gestiona la herencia. Comparten entradas, lecturas de progreso y un paso fijo. El dibujo está separado de la lógica de juego.
-- `src/sim` contiene el estado serializable, la población autónoma, los recursos, la herencia y la simulación con pasos de 1/60 s. No importa Three.js ni utiliza el DOM. La semilla y el tiempo acumulado forman parte del estado. La ruta metabólica se aplica a todo el linaje de 1D.
-- `src/render` proyecta el mundo con cámara ortográfica, partículas en shaders y capas de texturas animadas. `passage.ts` alinea el organismo de las dos escenas durante cada transición. La resolución gráfica puede variar sin cambiar el paso del motor ni el alimento disponible.
+- `src/campaign/index.ts` coordina las etapas, los hitos, las transferencias entre simulaciones y los guardados. Las asociaciones reversibles de 0A se calculan en `assembly.ts`. La abertura de 0B se forma en `origin.ts`, la travesía se simula en `channel.ts` y el intercambio en `exchange.ts`. Las etapas 1A–1C se encuentran en `microbe.ts`. El ciclo de 1A y el reparto de reservas están en `cycle.ts`. En 1B, `metabolism.ts` calcula los aportes y la crisis. `research.ts` registra los hallazgos y gestiona la herencia. En 1C, `symbiosis.ts` regula el intercambio, la duplicación y el reparto. Comparten entradas, lecturas de progreso y un paso fijo. El dibujo está separado de la lógica de juego.
+- `src/sim` contiene el estado serializable, la población autónoma, los recursos, la herencia y la simulación con pasos de 1/60 s. No importa Three.js ni utiliza el DOM. La semilla y el tiempo acumulado forman parte del estado. La ruta metabólica se aplica a todo el linaje de 1D. `motion.ts` controla la digestión y `lagoon.ts` gestiona las ramas, el vínculo y la travesía.
+- `src/render` proyecta el mundo con cámara ortográfica, partículas en shaders y capas de texturas animadas. `passage.ts` alinea el organismo de las dos escenas durante cada transición. `kinship.ts` ancla ambos extremos del vínculo a los contornos de ese cuadro. La resolución gráfica puede variar sin cambiar el paso del motor ni el alimento disponible.
 - `src/art` genera los organismos y el entorno con dibujo procedural. La vista de selección y la partida usan las mismas formas. Los gránulos alrededor de cada nutriente y las motas del agua son trazadores visuales. El motor cuenta cada nube como una unidad de alimento.
 - `src/ui` presenta el mapa, los menús, la selección de variantes y los efectos sonoros. `src/main.ts` conecta entradas, persistencia, simulación y presentación.
 

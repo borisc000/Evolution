@@ -1,4 +1,5 @@
-import type { Trait } from '../sim/world.ts'
+import { symbiontMark } from '../campaign/symbioticOrganelles.ts'
+import type { Cell, Trait } from '../sim/world.ts'
 import type { Membrane, Motion } from './membrane.ts'
 
 export type Brush = CanvasRenderingContext2D
@@ -74,10 +75,59 @@ const cytosol = Array.from({ length: 370 }, () => ({
 
 const specks = ['#74e7c17a', '#7bd1cf66', '#6ea7b280', '#7ce9bca3', '#7fd2d763']
 
-export function interior(c: Brush, membrane: Membrane, trait: Trait, m: Motion) {
+// As the sealed vacuole moves inward its meal loses its contour. The
+// blue grains disperse into smaller amber fragments inside the vesicle.
+// Only the simulation can release its contents at the end of digestion.
+function foodVacuole(c: Brush, m: Motion, meal: NonNullable<Cell['vacuole']>, compact: boolean) {
+  const { t } = m
+  const { prey, progress: u } = meal
+  const slide = 1 - Math.exp(-9 * u)
+  const x = 46 + slide * ((compact ? 50 : 41) - 46 + 3 * sin(t * 1.3))
+  const y = slide * ((compact ? -5 : -26) + 3 * sin(t * 0.93) - 3 * m.bend)
+  const r = (15 + prey.r * 0.27) * (compact ? 0.83 : 1) * (1 - 0.25 * u)
+  c.save()
+  c.translate(x, y)
+  c.rotate(prey.angle * 0.4 + 0.6 * t)
+  c.globalAlpha *= Math.min(1, (1 - u) * 12)
+  c.beginPath()
+  c.ellipse(0, 0, r * 1.07, r * 0.94, 0, 0, tau)
+  c.fillStyle = '#07314de6'
+  c.fill()
+  c.strokeStyle = '#73dbcd9f'
+  c.lineWidth = 1.2
+  c.stroke()
+  c.fillStyle = '#9df5df'
+  for (let i = 0; i < 44; i++) {
+    const a = (i * tau) / 44
+    dot(c, 1.07 * (r + 1) * cos(a), 0.94 * (r + 1) * sin(a), 0.68)
+  }
+  c.fillStyle = '#91deff'
+  for (let i = 0; i < 48 * (1 - u); i++) {
+    const a = (i * tau) / 48
+    const d = r * (0.68 + 0.07 * sin(a * 3 + t)) * (1 - 0.52 * u)
+    dot(c, d * 1.07 * cos(a), d * 0.9 * sin(a), 0.59)
+  }
+  for (let i = 0; i < 94; i++) {
+    const a = i * 2.39996 + prey.id + sin(i + t) * (0.27 + u)
+    const d = r * Math.sqrt((i + 1) / 95) * (0.59 + 0.22 * u + 0.065 * sin(t * 3 + i))
+    const amber = ((i * 37) % 97) / 97 < u
+    c.fillStyle = amber ? '#ffbe72' : i % 3 ? '#73b3e9' : '#d0ebfa'
+    dot(c, d * 1.06 * cos(a), d * 0.93 * sin(a), 0.48 + 0.34 * cos(i + t) ** 2)
+  }
+  c.restore()
+  return { x, y }
+}
+
+export type Contents = Pick<Cell, 'symbiont' | 'vacuole'>
+export function interior(c: Brush, membrane: Membrane, trait: Trait, m: Motion, cell?: Contents) {
   const { t, seed, bend, thrust, boost, impact } = m
   const speed = trait === 'speed'
-  const nx = 6 * sin(0.91 * t + seed) - 7 * boost + 4 * impact - (trait === 'filter' ? 10 : 1)
+  const nx =
+    (cell?.vacuole ? -10 : 0) +
+    6 * sin(0.91 * t + seed) -
+    7 * boost +
+    4 * impact -
+    (trait === 'filter' ? 10 : 1)
   const ny = 4 * cos(1.3 * t) - 8 * bend
 
   // Flow in body coordinates keeps grains below the moving cell surface.
@@ -134,6 +184,8 @@ export function interior(c: Brush, membrane: Membrane, trait: Trait, m: Motion) 
     dot(c, 14 * cos(a), 8 * sin(a), 0.74)
     dot(c, (i / 31 - 0.5) * 21, 3.4 * sin(i * 0.68 + 0.8 * t), 0.61)
   }
+  if (cell?.symbiont) symbiontMark(c, 14, cell.symbiont)
   c.restore()
-  return { nucleus: { x: nx, y: ny }, symbiont }
+  const vacuole = cell?.vacuole && foodVacuole(c, m, cell.vacuole, speed || trait === 'filter')
+  return { nucleus: { x: nx, y: ny }, symbiont, vacuole }
 }

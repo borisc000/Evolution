@@ -17,6 +17,10 @@ export function landmark(game: Simulation): Frame {
     const d = game.cycle.daughters[game.cycle.selected - 1]
     return { x: d.x, y: d.y, radius: d.r }
   }
+  if (game.stage === '1C' && game.symbiosis?.selected) {
+    const d = game.symbiosis.daughters[game.symbiosis.selected - 1]
+    return { x: d.x, y: d.y, radius: d.r }
+  }
   const p = game.player
   const radius = game.stage === '0B' ? 55 + 0.69 * game.lipids : 'r' in p ? p.r : 58
   return { x: p.x, y: p.y, radius }
@@ -107,6 +111,16 @@ export function passageCopy(from: Early, to: Simulation) {
           : 'Tus enzimas permiten obtener energía al oxidar compuestos inorgánicos.',
       duration: 3.15,
     }
+  if (to.stage === '1D' && from.stage === '1C' && from.symbiosis?.selected) {
+    const id = from.symbiosis.selected
+    const which =
+      to.world.player.symbiont === 2 ? 'la réplica del simbionte' : 'el simbionte original'
+    return {
+      title: 'Hija ' + id + ' · Llegada a la laguna',
+      line: 'Heredas un núcleo y ' + which + '. Sigue los anillos blancos con V.',
+      duration: 3.6,
+    }
+  }
   return {
     title: 'La vida en la laguna',
     line: 'El núcleo y el simbionte acompañan a tu linaje al nuevo hábitat.',

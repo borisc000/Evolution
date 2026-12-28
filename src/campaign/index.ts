@@ -1,3 +1,5 @@
+import { enableSymbiosis, validSymbiosis } from './symbiosis.ts'
+import { enableLagoon, validLagoon } from '../sim/index.ts'
 import { createWorld, FIXED_DT, type Vec, type World } from '../sim/world.ts'
 import {
   channelReadout,
@@ -93,12 +95,18 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
     const world = createWorld(seed)
     if (route) world.metabolism = route
     if (previous?.stage === '1C') {
-      // Follow a daughter of the 1A fission. The protist milestone only counts
-      // divisions made in the lagoon. Keep a viable reserve across the jump.
-      world.player.generation = 2
-      world.player.angle = previous.player.angle
-      world.player.energy = Math.min(100, Math.max(60, previous.energy))
+      // Only divisions in the lagoon count towards the crossing. Older
+      // campaigns can have a completed 1C without the second division.
+      const z = previous.symbiosis
+      const d = z?.selected && z.daughters[z.selected - 1]
+      world.player.generation = d ? 3 : 2
+      world.player.angle = d?.angle ?? previous.player.angle
+      world.player.energy = d?.energy ?? Math.min(100, Math.max(60, previous.energy))
+      // Stored organic carbon seeds the initial material in the lagoon.
+      if (d) world.player.biomass += 4 * d.reserve
+      world.player.symbiont = d?.symbiont === 'copy' ? 2 : 1
     }
+    enableLagoon(world)
     return { stage: '1D', world }
   }
   const microbe = createMicrobe(
@@ -130,6 +138,7 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
     microbe.energy = previous.energy
     microbe.reserve = previous.reserve
   }
+  if (id === '1C') enableSymbiosis(microbe)
   return microbe
 }
 
@@ -275,6 +284,14 @@ export function restoreJourney(data: string | null): Journey | null {
         enableMetabolism(s, run.transport ?? 'storage')
         if (!validMetabolism(s)) return null
       }
+      if (s?.stage === '1C' && !s.complete && s.symbiosis === undefined) {
+        enableSymbiosis(s)
+        if (!validSymbiosis(s)) return null
+      }
+      if (s?.stage === '1D' && s.world.lagoon === undefined) {
+        enableLagoon(s.world)
+        if (!validLagoon(s.world)) return null
+      }
       if (s?.stage === '1B' && run.transport && s.strategy !== run.transport) return null
     }
     if (run.crossing && (!needsMembrane(run.crossing) || !validGame(run.crossing))) return null
@@ -319,6 +336,11 @@ function validGame(state: Simulation) {
     if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
     if (state.strategy !== undefined && !isStrategy(state.strategy)) return false
     if (state.depleted !== undefined && typeof state.depleted !== 'boolean') return false
+    if (
+      state.symbiosis !== undefined &&
+      (state.stage !== '1C' || !state.symbiosis || !validSymbiosis(state))
+    )
+      return false
     if (state.cycle && !validCycle(state)) return false
     if (state.metabolism !== undefined && (!state.metabolism || !validMetabolism(state)))
       return false
@@ -337,6 +359,7 @@ function validWorld(w: World) {
     Array.isArray(w.prey) &&
     Array.isArray(w.food) &&
     Array.isArray(w.hunters) &&
+    (w.lagoon === undefined || (!!w.lagoon && validLagoon(w))) &&
     Number.isFinite(w.time)
   )
 }

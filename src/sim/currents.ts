@@ -8,6 +8,7 @@ import {
   type Vec,
   type World,
 } from './world.ts'
+import { bankCurrent } from './lagoon.ts'
 
 // Derivatives of two travelling stream functions. Each eddy transports nearby
 // particles together without a sink that would swallow an entire food patch.
@@ -136,12 +137,15 @@ export function drift(w: World): void {
   const flow = { x: 0, y: 0 }
   for (const f of w.food) {
     currentAt(f, w.time, flow)
+    if (w.lagoon?.passage) flow.y += bankCurrent(w, f)
     flow.x += 3.5 * Math.sin(w.time * 3 + f.id)
     flow.y += 3.5 * Math.cos(w.time * 4.1 - f.id)
     advect(f, flow, 4)
   }
   for (const p of w.prey) {
     if (p.id === w.player.target || w.family.some((c) => c.target === p.id)) continue
-    driftPrey(w, p, currentAt(p, w.time, flow))
+    currentAt(p, w.time, flow)
+    if (w.lagoon?.passage) flow.y += bankCurrent(w, p)
+    driftPrey(w, p, flow)
   }
 }

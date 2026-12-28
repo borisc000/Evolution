@@ -6,7 +6,9 @@ import { rng } from './water.ts'
 // swimmers push them to the sides. The tangential velocity persists aft.
 export function tracers(scene: T.Scene) {
   const random = rng(228)
-  const positions = Array.from({ length: 17300 }, () => ({
+  const requested = new URLSearchParams(location.search).get('tracers')
+  const count = requested === '2000' ? 2000 : requested === '10000' ? 10000 : 17300
+  const positions = Array.from({ length: count }, () => ({
     x: (random() * 2 - 1) * HALF_WIDTH,
     y: (random() * 2 - 1) * HALF_HEIGHT,
     vx: 0,

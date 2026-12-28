@@ -4,7 +4,7 @@ import type { Vec, Trait } from '../sim/world.ts'
 interface Pose {
   angle: number
   scale: number
-  landmarks: { symbiont: Vec; nucleus: Vec; membrane: Vec; motor: Vec }
+  landmarks: { vacuole?: Vec; symbiont: Vec; nucleus: Vec; membrane: Vec; motor: Vec }
 }
 
 const structure = {
@@ -26,6 +26,7 @@ export function annotate(
   width: number,
   height: number,
   opacity: number,
+  mark?: 1 | 2,
 ) {
   if (opacity < 0.05) return
   const { angle, landmarks } = pose
@@ -99,20 +100,20 @@ export function annotate(
   )
   point(landmarks.nucleus, nucleusSide, -membraneY * lift, '#dcc3ff', 'Núcleo', 'Contiene el ADN')
   point(
-    landmarks.motor,
+    landmarks.vacuole ?? landmarks.motor,
     motorSide,
     motorY * lift * 0.91,
-    '#9de7fe',
-    structure[trait][0],
-    structure[trait][1],
+    landmarks.vacuole ? '#ffca88' : '#9de7fe',
+    landmarks.vacuole ? 'Vacuola digestiva' : structure[trait][0],
+    landmarks.vacuole ? 'Degrada la presa' : structure[trait][1],
   )
   point(
     landmarks.symbiont,
     -membraneSide,
     -motorY * lift,
     '#88d2ff',
-    'Endosimbionte',
-    'Aporta energía',
+    mark ? 'Simbionte ' + (mark === 1 ? 'I' : 'II') : 'Endosimbionte',
+    mark ? (mark === 1 ? 'Linaje original' : 'Linaje de la réplica') : 'Aporta energía',
   )
   ctx.restore()
 }

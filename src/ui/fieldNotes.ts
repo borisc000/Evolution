@@ -29,12 +29,12 @@ export const fieldNotes = {
     title: 'Endosimbiosis',
     fact: 'Las mitocondrias descienden de bacterias que pasaron a vivir dentro de otra célula y acabaron formando parte de ella.',
     model:
-      'Aquí completas el núcleo antes de integrar al microbio azul. El orden en que ocurrieron estos procesos sigue en debate.',
+      'El orden de aparición del núcleo y de la endosimbiosis sigue en debate. El intercambio de carbono por energía y las dos marcas son simplificaciones.',
   },
   '1D': {
-    title: 'Selección natural',
-    fact: 'Si un rasgo heredable ayuda a dejar más descendientes en un ambiente, puede volverse más frecuente con las generaciones.',
+    title: 'Fagocitosis y parentesco',
+    fact: 'En la fagocitosis, la membrana rodea el alimento y forma una vesícula. Las enzimas digieren su contenido antes de que la célula aproveche los nutrientes.',
     model:
-      'Aquí eliges un rasgo para una hija. En la naturaleza, las mutaciones pueden ser útiles, perjudiciales o neutras según el ambiente.',
+      'Cada hija ya tiene sus rasgos al nacer. El vínculo reversible representa una posible cooperación entre células autónomas. La energía resume el alimento transferido.',
   },
 } satisfies Record<StageId, { title: string; fact: string; model: string }>

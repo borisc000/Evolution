@@ -1,3 +1,5 @@
+import { symbiotic } from './helpers/symbiotic.ts'
+import { lagoonPilot } from './helpers/lagoon.ts'
 import { forage } from './helpers/forage.ts'
 import { canStudy, selectTransport } from '../src/campaign/research.ts'
 import { canDivide } from '../src/campaign/microbe.ts'
@@ -27,7 +29,7 @@ import {
   distance,
   step,
   chooseDaughter,
-  chooseTrait,
+  toggleLink,
   FIXED_DT,
   type Vec,
 } from '../src/sim/index.ts'
@@ -36,6 +38,7 @@ const idle = { x: 0, y: 0, feed: false, dash: false, aim: null }
 
 // Follow the closest visible resource, resampling the pointer at 10 Hz.
 function navigate(s: Early, frame: number, choice: 1 | 2): EarlyInput {
+  if (s.stage === '1C' && s.symbiosis) return symbiotic(s, choice)
   if (s.stage === '1B' && s.route && s.metabolism) return forage(s)
   if (s.stage === '0A' && s.bonds === 6) return idle
   if (s.stage === '1A' && s.cycle) {
@@ -112,24 +115,36 @@ for (const choice of [1, 2] as const) {
     assert.equal(run.study.metabolism?.phase, 'passed')
     assert.equal(run.study.biomass, 100)
     assert.equal(run.study.route, route)
-    assert.equal(w.player.generation, 2)
+    assert.equal(w.player.generation, 3)
+    assert.equal(w.player.symbiont, choice)
     assert.equal(w.divisions, 0)
-    while (w.phase === 'playing' && w.time < 140) {
-      const p = w.player
-      const t = w.prey.reduce((a, b) => (distance(p, a) < distance(p, b) ? a : b))
-      const h = w.hunters.find((h) => h.state === 'warn' && distance(p, h) < 550)
-      step(
-        w,
-        h
-          ? { ...idle, feed: true, x: Math.sin(h.angle), y: -Math.cos(h.angle), dash: true }
-          : { ...idle, feed: true, x: t.x - p.x, y: t.y - p.y },
-        FIXED_DT,
-      )
-      if (w.player.biomass === 100) {
-        chooseTrait(w, w.divisions === 0 ? 'speed' : 'armor')
-        chooseDaughter(w, 1)
-      }
+    let divisions = 0
+    let linked = false
+    let crossed = false
+    for (let i = 0; i < 6000 && w.phase !== 'won' && w.phase !== 'lost'; i++) {
+      const input = lagoonPilot(w)
+      if (input === 'toggle') {
+        assert.ok(toggleLink(w))
+        linked ||= w.lagoon!.linked
+        assert.ok(restoreJourney(JSON.stringify(run)))
+      } else if (typeof input === 'number') {
+        assert.equal(w.phase, 'daughter')
+        assert.equal(w.daughters.length, 2)
+        const sibling = w.daughters[1 - input]
+        chooseDaughter(w, input)
+        divisions++
+        assert.equal(w.phase, 'playing')
+        assert.equal(w.adhesion, false)
+        assert.ok(w.family.includes(sibling))
+        assert.equal(sibling.symbiont, choice)
+        assert.ok(restoreJourney(JSON.stringify(run)))
+      } else step(w, input, 0.1)
+      crossed ||= !!w.lagoon?.crossed
     }
+    assert.ok(linked && crossed, JSON.stringify([w.phase, w.time, w.divisions, w.lagoon]))
+    assert.ok(divisions >= 2)
+    assert.equal(w.lagoon?.linked, false)
+    assert.ok(w.family.length > 0)
     assert.equal(w.phase, 'won')
     assert.equal(w.adhesion, true)
     assert.equal(w.divisions, 2)
@@ -201,11 +216,17 @@ test('1D unlocks for hunting or grazing and keeps the choice only up to adhesion
     for (let i = 0; i < 2; i++) {
       w.player.biomass = 100
       step(w, idle, FIXED_DT)
-      chooseTrait(w, 'speed')
       chooseDaughter(w, 1)
-      assert.equal(w.bonus, i === 0 ? 'mobility' : undefined)
+      assert.equal(w.bonus, 'mobility')
+    }
+    assert.equal(w.adhesion, false)
+    for (let i = 0; i < 600 && w.phase === 'playing'; i++) {
+      const input = lagoonPilot(w)
+      if (input === 'toggle') toggleLink(w)
+      else if (typeof input !== 'number') step(w, input, 0.1)
     }
     assert.equal(w.adhesion, true)
+    assert.equal(w.bonus, undefined)
     assert.equal(w.metabolism, 'mineral')
     assert.ok(!offerBonus(game, input))
   }

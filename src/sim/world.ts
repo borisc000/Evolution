@@ -45,6 +45,21 @@ export interface Cell extends Prey {
   cooldown: number
   hurt: number
   grace: number
+  // Campaign 1D. A closed vacuole owns the prey until digestion is complete.
+  vacuole?: { prey: Prey; progress: number }
+  symbiont?: 1 | 2
+  nextTrait?: Trait
+}
+export type Lagoon = {
+  partner: number | null
+  linked: boolean
+  tension: number
+  flow: number
+  broken: number
+  entered: boolean
+  progress: number
+  crossed: boolean
+  passage?: { start: Vec; end: Vec; halfWidth: number }
 }
 export interface Hunter extends Prey {
   state: 'roam' | 'warn' | 'attack' | 'recover'
@@ -65,6 +80,7 @@ export type EventType =
   | 'lost'
 export type StageBonus = 'ready' | 'later' | 'focus' | 'mobility'
 export interface World {
+  lagoon?: Lagoon
   bonus?: StageBonus
   // The 1B metabolic pathway belongs to this lineage, including its descendants.
   metabolism?: 'light' | 'mineral'

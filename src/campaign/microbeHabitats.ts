@@ -1,6 +1,7 @@
 import type { Vec } from '../sim/world.ts'
 import type { Cloud, Field, Microbe } from './microbe.ts'
 import { grain, metabolicWater } from './metabolicWater.ts'
+import { symbioticWater } from './symbioticWater.ts'
 
 type Brush = CanvasRenderingContext2D
 const { sin, cos, PI, sqrt } = Math
@@ -216,18 +217,25 @@ function exchange(
   c.restore()
 }
 
-export function drawHabitat(c: Brush, state: Microbe, time: number): number {
+export function drawHabitat(c: Brush, state: Microbe, time: number, observing = false): number {
   const { player, target, route } = state
-  if (state.stage === '1B' && state.metabolism) {
-    metabolicWater(c, state, time)
+  const symbiosis = state.stage === '1C' ? state.symbiosis : undefined
+  if ((state.stage === '1B' && state.metabolism) || symbiosis) {
+    if (symbiosis) symbioticWater(c, state, time, observing)
+    else metabolicWater(c, state, time)
     // Carbon is a separate resource in both habitats. Only actual uptake
     // from this pocket drives its exchange stream and transport proteins.
-    const uptake = Math.min(1, state.metabolism.intake / 0.3)
+    const uptake = state.fission
+      ? 0
+      : Math.min(1, symbiosis ? symbiosis.intake / 0.36 : state.metabolism!.intake / 0.3)
+    c.save()
+    if (symbiosis) c.globalAlpha *= 1 - 0.62 * state.fission
     for (const f of state.food) {
       const intake = f.id === target ? uptake : 0
       cloud(c, f, time, gold, intake, player, grain)
       if (intake) exchange(c, f, player, time, gold, intake)
     }
+    c.restore()
     return uptake
   }
   // A dash and active uptake are independent. A dim stream indicates

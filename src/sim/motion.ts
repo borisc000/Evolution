@@ -18,6 +18,7 @@ import {
   type EventType,
 } from './world.ts'
 import { currentAt, heading, steer } from './currents.ts'
+import { DIGEST_TIME, inPassage } from './lagoon.ts'
 
 export function emit(w: World, type: EventType, p: Vec): void {
   w.events.push({ type, x: p.x, y: p.y })
@@ -39,7 +40,7 @@ function eat(w: World, c: Cell, kind: 'food' | 'prey', index: number, fraction =
   const mineral = w.metabolism === 'mineral' && c.x > HALF_WIDTH / 3
   c.energy = Math.min(100, c.energy + (big ? 9 : mineral ? 6 : 3) * gain)
   const yieldFactor = c.trait === 'armor' ? 0.9 * portion : gain
-  c.biomass = Math.min(100, c.biomass + (big ? 5 : 1.5) * yieldFactor)
+  c.biomass = Math.min(100, c.biomass + (big ? 5 : w.lagoon ? 0.26 : 1.5) * yieldFactor)
   if (p.remaining > 0) return
   if (c === w.player) {
     if (big) w.meals++
@@ -49,9 +50,43 @@ function eat(w: World, c: Cell, kind: 'food' | 'prey', index: number, fraction =
   replenish(w, kind, Math.round(p.x / ((HALF_WIDTH * 2) / 3)))
 }
 
-function release(c: Cell): void {
+function release(c: Cell, w?: World): void {
+  if (w?.lagoon && c.target !== null) {
+    const prey = w.prey.find((p) => p.id === c.target)
+    if (prey) {
+      const a = heading(c, prey)
+      prey.vx = 175 * Math.cos(a)
+      prey.vy = 175 * Math.sin(a)
+      prey.angle = a
+    }
+  }
   c.target = null
   c.feeding = 0
+}
+
+function digest(w: World, c: Cell) {
+  const v = c.vacuole
+  if (!v) return
+  v.progress += DT / DIGEST_TIME
+  if (v.progress < 1 - 1e-9) return
+  delete c.vacuole
+  const size = v.prey.r / 25
+  c.energy = Math.min(100, c.energy + 14 * size)
+  c.biomass = Math.min(100, c.biomass + 1.96 * size * (c.trait === 'armor' ? 0.9 : 1))
+  if (c === w.player) {
+    w.meals++
+    emit(w, 'meal', c)
+  }
+  replenish(w, 'prey', Math.round(v.prey.x / ((HALF_WIDTH * 2) / 3)))
+}
+
+export function spill(w: World, c: Cell) {
+  if (!c.vacuole) return
+  const prey = c.vacuole.prey
+  prey.x = c.x
+  prey.y = c.y
+  w.prey.push(prey)
+  delete c.vacuole
 }
 
 export function reach(c: Cell): number {
@@ -66,7 +101,7 @@ function activeBonus(w: World, c: Cell) {
 function capture(w: World, c: Cell, aim: Vec | null): void {
   let i = c.target === null ? -1 : w.prey.findIndex((p) => p.id === c.target)
   if (i < 0) {
-    release(c)
+    release(c, w)
     let best = Infinity
     const aimAngle = aim ? heading(c, aim) : 0
     for (let j = 0; j < w.prey.length; j++) {
@@ -109,12 +144,16 @@ function capture(w: World, c: Cell, aim: Vec | null): void {
   p.y += p.vy * DT
   keepInside(p)
   if (c.feeding >= 1 - 1e-9) {
-    eat(w, c, 'prey', i)
+    if (w.lagoon) {
+      c.vacuole = { prey: p, progress: 0 }
+      w.prey.splice(i, 1)
+    } else eat(w, c, 'prey', i)
     release(c)
   }
 }
 
 export function swim(w: World, c: Cell, input: Input): void {
+  if (c.vacuole) digest(w, c)
   c.hurt = countdown(c.hurt)
   c.grace = countdown(c.grace || 0)
   c.dash = countdown(c.dash)
@@ -127,16 +166,18 @@ export function swim(w: World, c: Cell, input: Input): void {
       : c.angle
   if (input.dash && c.cooldown === 0 && c.energy > 4) {
     c.dash = 0.22
-    c.cooldown = DASH_COOLDOWN * (activeBonus(w, c) === 'mobility' ? 0.7 : 1)
+    c.cooldown =
+      DASH_COOLDOWN * (activeBonus(w, c) === 'mobility' ? 0.7 : 1) * (c.vacuole ? 1.35 : 1)
     c.energy -= 4
     // The impulse responds to input immediately. The body turns into the wake.
-    c.vx = Math.cos(direction) * 830
-    c.vy = Math.sin(direction) * 830
-    release(c)
-    emit(w, 'dash', c)
+    const impulse = c.vacuole ? 480 : 830
+    c.vx = Math.cos(direction) * impulse
+    c.vy = Math.sin(direction) * impulse
+    release(c, w)
+    if (!w.lagoon || c === w.player) emit(w, 'dash', c)
   }
-  if (input.feed && !c.dash) capture(w, c, input.aim)
-  else release(c)
+  if (input.feed && !c.dash && !c.vacuole) capture(w, c, input.aim)
+  else release(c, w)
 
   if (c.dash) {
     steer(c, Math.atan2(c.vy, c.vx), 14)
@@ -144,7 +185,8 @@ export function swim(w: World, c: Cell, input: Input): void {
     c.vy *= 1 - 0.95 * DT
   } else {
     const speedFactor = c.trait === 'speed' ? 1.3 : c.trait === 'filter' ? 0.88 : 1
-    const maxSpeed = 205 * speedFactor * (c.feeding > 0 ? 0.25 : 1)
+    const drag = w.lagoon?.linked && c === w.player ? 0.72 : 1
+    const maxSpeed = 205 * speedFactor * (c.feeding > 0 ? 0.25 : c.vacuole ? 0.67 : 1) * drag
     const stroke = w.time * 9 + c.id
     const speed = moving ? maxSpeed * (1 + 0.075 * Math.sin(stroke)) : 0
     c.vx += (speed * Math.cos(direction) - c.vx) * 6.2 * DT
@@ -162,7 +204,13 @@ export function swim(w: World, c: Cell, input: Input): void {
     !c.feeding &&
     c.x <= HALF_WIDTH / 3 &&
     Math.hypot(c.vx, c.vy) < 40
-  const cost = moving ? swimCost : harvestingLight ? -0.55 : 1
+  const cost = inPassage(w, c)
+    ? (moving ? swimCost : 1) + 0.65
+    : moving
+      ? swimCost
+      : harvestingLight
+        ? -0.55
+        : 1
   c.energy = Math.min(100, Math.max(0, c.energy - DT * cost))
   const sweep = c.r + (c.trait === 'filter' ? 28 : 0)
   for (let i = w.food.length - 1; i >= 0; i--) {
@@ -271,10 +319,10 @@ export function hunt(w: World, h: Hunter, cells: Cell[]): void {
     for (const c of cells) {
       if (c.dash || c.hurt || c.grace || distance(h, c) > c.r + 50) continue
       c.hurt = 1.55
-      c.energy = Math.max(0, c.energy - (c.trait === 'armor' ? 12 : 24))
+      c.energy = Math.max(0, c.energy - (w.lagoon ? 16 : 24) * (c.trait === 'armor' ? 0.5 : 1))
       c.vx += Math.cos(h.angle) * 480
       c.vy += Math.sin(h.angle) * 480
-      release(c)
+      release(c, w)
       if (c === w.player) emit(w, 'hurt', c)
     }
     if (h.timer <= 0) {

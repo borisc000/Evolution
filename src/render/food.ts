@@ -101,7 +101,10 @@ export function nutrients(scene: T.Scene) {
     for (const id of tufts.keys()) if (!active.has(id)) tufts.delete(id)
     for (const p of w.prey) {
       if (!visible(p)) continue
-      const t = w.player.target === p.id ? w.player.feeding : 0
+      const t =
+        w.player.target === p.id
+          ? w.player.feeding
+          : (w.family.find((cell) => cell.target === p.id)?.feeding ?? 0)
       const r = p.r * (1.4 - t * 0.92)
       const s = p.id + time * 1.9
       const heading = p.angle + Math.sin(s * 0.7) * 0.22

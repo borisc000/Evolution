@@ -1,6 +1,6 @@
 import type { Trait, Vec } from '../sim/world.ts'
 import { advance, Membrane, type Motion, type Response } from './membrane.ts'
-import { type Brush, dot, interior } from './organelles.ts'
+import { type Brush, type Contents, dot, interior } from './organelles.ts'
 
 const { sin, cos, PI } = Math
 const palette = {
@@ -172,16 +172,26 @@ export function drawCell(
   thrust: number,
   seed = 0,
   response: Response = { turn: 0, boost: 0, impact: 0 },
+  cell?: Contents,
+  outline?: Float32Array,
 ) {
   const motion = advance(ctx, time, trait, feeding, thrust, seed, response)
   skin.update(trait, motion)
+  if (outline) {
+    // Keep this frame's exact perimeter for attachments. The next draw
+    // reuses the same membrane solver for another cell.
+    for (let i = 0; i < skin.nodes.length; i++) {
+      outline[i * 2] = skin.nodes[i].x
+      outline[i * 2 + 1] = skin.nodes[i].y
+    }
+  }
   ctx.save()
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   const shape = body(ctx, skin, trait, motion)
   ctx.save()
-  if (motion.scoop > 0.01) ctx.clip(shape)
-  const { nucleus, symbiont } = interior(ctx, skin, trait, motion)
+  if (motion.scoop > 0.01 || cell?.vacuole) ctx.clip(shape)
+  const { nucleus, symbiont, vacuole } = interior(ctx, skin, trait, motion, cell)
   ctx.restore()
   bilayer(ctx, skin, trait, motion)
   const motor =
@@ -192,5 +202,5 @@ export function drawCell(
         : flagella(ctx, skin, motion, trait === 'speed')
   const membrane = transport(ctx, skin, trait, motion)
   ctx.restore()
-  return { nucleus, symbiont, membrane, motor }
+  return { nucleus, symbiont, membrane, motor, vacuole }
 }

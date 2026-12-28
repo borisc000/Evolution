@@ -7,11 +7,15 @@ import './ui/notebook.css'
 import './ui/lineage.css'
 import { lightSample, mineralSamples } from './campaign/metabolicWater.ts'
 import { canStudy, selectTransport, isStrategy, currentBalance } from './campaign/research.ts'
+import { canSplit } from './campaign/symbiosis.ts'
+import { symbioticHit } from './campaign/symbioticArt.ts'
 import { canDivide } from './campaign/microbe.ts'
 import { bonusHolder, bonusOpen, offerBonus, deferBonus, chooseBonus } from './campaign/bonus.ts'
 import { bonusName } from './ui/bonus.ts'
 import {
   step,
+  toggleLink,
+  lagoonReadout,
   chooseDaughter,
   chooseTrait,
   resumeWorld,
@@ -124,7 +128,11 @@ function start() {
     if (needsMembrane(game)) show('membrane')
     else show(awaiting ? 'bonus' : game.stage === '1D' ? game.world.phase : 'playing')
     save()
-    if (game.stage === '1A' && game.cycle && game.fission > 0 && !game.complete) {
+    if (
+      ((game.stage === '1A' && game.cycle) || (game.stage === '1C' && game.symbiosis)) &&
+      game.fission > 0 &&
+      !game.complete
+    ) {
       // Division is already committed. Swimming and uptake are locked until
       // separation, so waiting for a movement key would strand this save.
       started = game.fission < 1
@@ -184,7 +192,11 @@ function start() {
       if (e.type === 'inherit') ui.say('Continúas como otra célula de tu linaje')
       if (e.type === 'hurt') ui.say('¡Impacto! Usa el impulso para esquivar', 1500)
       if (e.type === 'meal' && w.meals === 1)
-        ui.say('Primera captura · Llena la biomasa para dividirte')
+        ui.say(
+          w.lagoon
+            ? 'Digestión completa · La presa aporta energía y biomasa'
+            : 'Primera captura · Llena la biomasa para dividirte',
+        )
     }
     if (view !== w.phase) show(w.phase)
   }
@@ -302,6 +314,38 @@ function start() {
       if (game.stage !== '1D' && nextStage(run)) travel(game)
       return
     }
+    if (key === 'link' && view === 'playing' && game.stage === '1D' && game.world.lagoon) {
+      const w = game.world
+      if (!toggleLink(w)) {
+        ui.say(lagoonReadout(w).hint)
+        return
+      }
+      started = true
+      if (w.phase === 'won') processEvents(w)
+      else {
+        const joined = w.lagoon!.linked
+        ui.say(joined ? 'Vínculo activo · Avanza con tu pariente' : 'Vínculo liberado')
+        audio.play(joined ? 'split' : 'food')
+      }
+      save()
+      return
+    }
+    if (view === 'playing' && game.stage === '1C' && game.symbiosis && !game.complete) {
+      if (key === 'divide') {
+        if (canSplit(game)) divide = started = true
+        else if (!game.fission)
+          ui.say('Completa ambas copias y conserva 20 de energía y 1 de carbono.')
+        return
+      }
+      if (
+        (game.symbiosis.daughters.length && (key === 'daughter1' || key === 'daughter2')) ||
+        (!game.fission && (key === 'keep' || key === 'share'))
+      ) {
+        choice = key === 'daughter1' || key === 'keep' ? 1 : 2
+        started = true
+        return
+      }
+    }
     if (view === 'playing' && game.stage === '1A' && game.cycle && !game.complete) {
       const daughters = game.cycle.daughters.length === 2
       if (key === 'divide') {
@@ -385,7 +429,13 @@ function start() {
       } else if (view === 'daughter' && (key === '0' || key === '1')) {
         chooseDaughter(w, key === '0' ? 0 : 1)
         processEvents(w)
-        if (w.phase === 'playing') ui.say('Tu otra hija sigue viva · Tab para ver el linaje')
+        if (w.phase === 'playing')
+          ui.say(
+            w.lagoon?.passage && !w.adhesion
+              ? 'Busca a tu pariente · Q para enlazar · Tab para ver la ruta'
+              : 'Tu hermana sigue viva · Tab para ver el linaje',
+            3500,
+          )
         save()
       }
     }
@@ -504,6 +554,23 @@ function start() {
       }
       return
     }
+    if (game.stage === '1D' && code === 'KeyQ') {
+      action('link')
+      return
+    }
+    if (game.stage === '1C' && game.symbiosis) {
+      if (e.key === '1' || e.key === '2') {
+        action(
+          game.symbiosis.daughters.length ? 'daughter' + e.key : e.key === '1' ? 'keep' : 'share',
+        )
+        return
+      }
+      if (code === 'KeyF') {
+        action('divide')
+        return
+      }
+      if (game.fission) return
+    }
     if (game.stage === '1A' && game.cycle) {
       if (e.key === '1' || e.key === '2') {
         action(
@@ -550,6 +617,17 @@ function start() {
       const within = (f: typeof lightSample) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r
       if (within(lightSample)) action('light')
       else if (mineralSamples.some(within)) action('mineral')
+      return
+    }
+    if (
+      view === 'playing' &&
+      e.button === 0 &&
+      game.stage === '1C' &&
+      game.symbiosis &&
+      game.fission
+    ) {
+      const id = symbioticHit(game, stage.worldAt({ x: e.clientX, y: e.clientY }))
+      if (id) action('daughter' + id)
       return
     }
     if (view === 'playing' && e.button === 0 && game.stage === '1A' && game.cycle && game.fission) {
@@ -622,7 +700,8 @@ function start() {
       document.hasFocus()
     ) {
       departure += dt
-      const wait = session.active.game.stage === '1A' ? 1.1 : 3.6
+      const id = session.active.game.stage
+      const wait = id === '1A' || id === '1C' ? 1.1 : 3.6
       ui.passage.countdown(departure / wait)
       if (departure >= wait) action('advance')
     }
@@ -649,10 +728,27 @@ function start() {
       }
       if (game.stage === '1D') {
         const w = game.world
+        const digesting = !!w.player.vacuole
+        const linked = w.lagoon?.linked
+        const crossed = w.lagoon?.crossed
         step(w, input, simDt)
         if (simDt >= 1 / 60 || w.remainder < simDt) dash = false
         processEvents(w)
-        if (w.time > lastHint + 7 && view === 'playing' && w.meals === 0 && w.time < 28) {
+        if (!digesting && w.player.vacuole && !w.meals) {
+          ui.say('Vacuola cerrada · El peso reduce tu movilidad', 2300)
+          lastHint = w.time
+        } else if (linked && !w.lagoon?.linked && w.lagoon?.broken) {
+          ui.say('Vínculo roto · Acércate para volver a unir las membranas', 3200)
+        } else if (!crossed && w.lagoon?.crossed) {
+          ui.say('¡Ambas cruzaron! · Pulsa Q para separarlas', 3600)
+          save()
+        } else if (
+          !w.player.vacuole &&
+          w.time > lastHint + 7 &&
+          view === 'playing' &&
+          w.meals === 0 &&
+          w.time < 28
+        ) {
           ui.say('Mantén E cerca de una célula azul para engullirla')
           lastHint = w.time
         }
@@ -662,14 +758,19 @@ function start() {
         const source = game.stage === '1B' ? game.metabolism : undefined
         const phase = source?.phase,
           limited = source?.limited
-        const firstSplit = game.stage === '1A' && game.fission < 1
+        const firstSplit = !isOrigin(game) && game.fission < 1
         if (stepEarly(run, input, simDt)) {
           if (choice || divide) {
             if (game.stage === '1B') ui.describe(session)
             save()
             if (!game.complete) audio.play(divide || game.stage === '1B' ? 'split' : 'food')
           }
-          if (firstSplit && game.stage === '1A' && game.fission === 1 && game.cycle) {
+          if (
+            firstSplit &&
+            !isOrigin(game) &&
+            game.fission === 1 &&
+            (game.cycle || game.symbiosis)
+          ) {
             clear()
             started = false
             save()
