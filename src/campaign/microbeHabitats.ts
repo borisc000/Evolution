@@ -1,5 +1,6 @@
 import type { Vec } from '../sim/world.ts'
 import type { Cloud, Field, Microbe } from './microbe.ts'
+import { grain, metabolicWater } from './metabolicWater.ts'
 
 type Brush = CanvasRenderingContext2D
 const { sin, cos, PI, sqrt } = Math
@@ -29,7 +30,15 @@ function point(c: Brush, x: number, y: number, r: number) {
 
 // Nutrient pockets stretch with the current. During uptake, the grains nearest
 // the membrane leave the pocket first. Only the model changes its remaining mass.
-function cloud(c: Brush, f: Cloud, t: number, palette: string[], intake: number, player: Vec) {
+function cloud(
+  c: Brush,
+  f: Cloud,
+  t: number,
+  palette: string[],
+  intake: number,
+  player: Vec,
+  bead = point,
+) {
   if (f.remaining <= 0) return
   const dx = player.x - f.x,
     dy = player.y - f.y
@@ -43,7 +52,7 @@ function cloud(c: Brush, f: Cloud, t: number, palette: string[], intake: number,
     for (let i = 0; i < 3; i++) {
       const a = (band + i * 4) * 2.4 + phi + sin(i + t)
       const r = (0.11 + 0.09 * i) * f.r
-      point(c, f.x + cos(a) * r, f.y + sin(a) * r, 0.88 + 0.47 * sin(a + t) ** 2)
+      bead(c, f.x + cos(a) * r, f.y + sin(a) * r, 0.88 + 0.47 * sin(a + t) ** 2)
     }
     for (let i = band; i < 149; i += 4) {
       const p = grains[(i + f.id * 37) % grains.length]
@@ -61,7 +70,7 @@ function cloud(c: Brush, f: Cloud, t: number, palette: string[], intake: number,
       if (!amount) continue
       const catchup = intake * (0.25 + 0.15 * cos(p.phase + t * 3))
       const size = (0.44 + p.s ** 2 * 1.45) * amount * (1.18 - 0.41 * p.r)
-      point(c, f.x + u + (dx - u) * catchup, f.y + v + (dy - v) * catchup, size)
+      bead(c, f.x + u + (dx - u) * catchup, f.y + v + (dy - v) * catchup, size)
     }
     c.fillStyle = palette[band]
     c.fill()
@@ -209,6 +218,18 @@ function exchange(
 
 export function drawHabitat(c: Brush, state: Microbe, time: number): number {
   const { player, target, route } = state
+  if (state.stage === '1B' && state.metabolism) {
+    metabolicWater(c, state, time)
+    // Carbon is a separate resource in both habitats. Only actual uptake
+    // from this pocket drives its exchange stream and transport proteins.
+    const uptake = Math.min(1, state.metabolism.intake / 0.3)
+    for (const f of state.food) {
+      const intake = f.id === target ? uptake : 0
+      cloud(c, f, time, gold, intake, player, grain)
+      if (intake) exchange(c, f, player, time, gold, intake)
+    }
+    return uptake
+  }
   // A dash and active uptake are independent. A dim stream indicates
   // passive feeding or light capture. Mineral vents need an active pulse.
   const mineralVent = state.stage === '1B' && route === 'mineral'

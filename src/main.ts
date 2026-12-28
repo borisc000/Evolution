@@ -5,6 +5,8 @@ import './ui/bonus.css'
 import './ui/channel.css'
 import './ui/notebook.css'
 import './ui/lineage.css'
+import { lightSample, mineralSamples } from './campaign/metabolicWater.ts'
+import { canStudy, selectTransport, isStrategy, currentBalance } from './campaign/research.ts'
 import { canDivide } from './campaign/microbe.ts'
 import { bonusHolder, bonusOpen, offerBonus, deferBonus, chooseBonus } from './campaign/bonus.ts'
 import { bonusName } from './ui/bonus.ts'
@@ -76,7 +78,7 @@ function start() {
     choice: 1 | 2 | undefined
   let lastHint = 0,
     checkpoint = 0
-  const ui = interfaceLayer(action)
+  const ui = interfaceLayer(action, stage.screenAt)
   let transition: ReturnType<typeof stage.passage> | undefined
   let elapsed = 0,
     changed = false,
@@ -196,6 +198,52 @@ function start() {
     }
     if (transition) {
       if (key === 'skip') animateTravel(0, true)
+      return
+    }
+    if (view === 'tree' || view === 'balance') {
+      if (key === 'return' || key === view) {
+        show(previous)
+        return
+      }
+      if (key === 'balance' && currentBalance(run)) {
+        show('balance')
+        return
+      }
+      if (key === 'tree') {
+        show('tree')
+        return
+      }
+      if (view !== 'tree') return
+      if (isStrategy(key) && selectTransport(run, key)) {
+        ui.describe(session)
+        save()
+        audio.play('split')
+        if (game.stage === '1B') show('tree')
+        else {
+          show('playing')
+          ui.say(
+            (key === 'active' ? 'Transporte activo' : 'Reserva de carbono') +
+              ' · Tu hija heredará este rasgo',
+            3000,
+          )
+        }
+      } else if ((key === 'rapid' || key === 'retentive') && selectMembrane(run, key))
+        travel(run.crossing!)
+      else if ((key === 'light' || key === 'mineral') && game.stage === '1B' && !game.route) {
+        show('playing')
+        choice = key === 'light' ? 1 : 2
+        started = true
+      }
+      return
+    }
+    if (key === 'tree' && (view === 'playing' || view === 'membrane')) {
+      previous = view
+      show('tree')
+      return
+    }
+    if (key === 'balance' && view === 'playing' && currentBalance(run)) {
+      previous = view
+      show('balance')
       return
     }
     if (view === 'membrane') {
@@ -402,6 +450,10 @@ function start() {
       action(code === 'KeyG' || view === 'stages' ? 'stages' : 'science')
       return
     }
+    if (code === 'KeyT' || code === 'KeyB') {
+      action(code === 'KeyT' ? 'tree' : 'balance')
+      return
+    }
     if (code === 'KeyN') {
       action('book')
       return
@@ -424,7 +476,11 @@ function start() {
     }
     if (view !== 'playing') {
       const digit = Number(e.key)
-      if (view === 'membrane' && (digit === 1 || digit === 2))
+      if (view === 'tree' && (digit === 1 || digit === 2)) {
+        if (needsMembrane(game)) action(digit === 1 ? 'rapid' : 'retentive')
+        else if (canStudy(game)) action(digit === 1 ? 'active' : 'storage')
+        else if (game.stage === '1B' && !game.route) action(digit === 1 ? 'light' : 'mineral')
+      } else if (view === 'membrane' && (digit === 1 || digit === 2))
         action(digit === 1 ? 'rapid' : 'retentive')
       else if (view === 'bonus' && (digit === 1 || digit === 2))
         action(digit === 1 ? 'focus' : 'mobility')
@@ -482,6 +538,20 @@ function start() {
   canvas.addEventListener('pointerdown', (e) => {
     const game = session.active.game
     if (transition) return
+    if (
+      view === 'playing' &&
+      e.button === 0 &&
+      game.stage === '1B' &&
+      game.metabolism &&
+      !game.route &&
+      !choice
+    ) {
+      const p = stage.worldAt({ x: e.clientX, y: e.clientY })
+      const within = (f: typeof lightSample) => Math.hypot(f.x - p.x, f.y - p.y) <= f.r
+      if (within(lightSample)) action('light')
+      else if (mineralSamples.some(within)) action('mineral')
+      return
+    }
     if (view === 'playing' && e.button === 0 && game.stage === '1A' && game.cycle && game.fission) {
       const point = stage.worldAt({ x: e.clientX, y: e.clientY })
       const index = game.cycle.daughters.findIndex(
@@ -588,6 +658,10 @@ function start() {
         }
       } else {
         const prior = cueStep(game)
+        const previouslyAvailable = canStudy(game)
+        const source = game.stage === '1B' ? game.metabolism : undefined
+        const phase = source?.phase,
+          limited = source?.limited
         const firstSplit = game.stage === '1A' && game.fission < 1
         if (stepEarly(run, input, simDt)) {
           if (choice || divide) {
@@ -619,6 +693,24 @@ function start() {
           started = false
           audio.play('split')
           show('membrane')
+        } else if (!previouslyAvailable && canStudy(game)) {
+          previous = 'playing'
+          ui.say('')
+          show('tree')
+          audio.play('meal')
+        } else if (source && source.phase !== phase) {
+          if (source.phase === 'warning') ui.say('Cambio de corriente · Prepara tu célula', 2600)
+          if (source.phase === 'passed')
+            ui.say('Corriente superada · Completa el crecimiento', 2400)
+          audio.play('split')
+          save()
+        } else if (source?.limited && !limited) {
+          save()
+          ui.say('Hay energía pero falta carbono · B para ver el balance', 4700)
+          if (observing) {
+            previous = 'playing'
+            show('balance')
+          }
         } else if (prior !== current) {
           if (game.stage === '0B' && game.channel?.membrane) {
             ui.say('Destino alcanzado · Recarga en la nueva nube')

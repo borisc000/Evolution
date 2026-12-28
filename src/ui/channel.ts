@@ -74,5 +74,6 @@ export function membranePanel(game: Origin) {
       ${option('retentive', 2, 'Retención', 'Necesitas más tiempo para llenarte. Pierdes menos soluto al tomar el atajo por agua pobre.')}
     </div>
     <div class="discovery"><strong>La bicapa ya retiene los agregados violetas.</strong> El soluto ámbar aún puede cruzarla en ambos sentidos. Al final podrás repetir el cruce con la otra membrana.</div>
+    <button class="open-tree" data-act="tree">Ver árbol del linaje · T</button>
   </div>`
 }

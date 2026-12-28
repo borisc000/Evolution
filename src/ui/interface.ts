@@ -1,3 +1,7 @@
+import { currentBalance } from '../campaign/research.ts'
+import { treeButton, treePanel } from './research.ts'
+import { balancePanel } from './balance.ts'
+import { balanceButton, habitatChoices, substratePanel, metabolicHud } from './metabolicHud.ts'
 import {
   cycleActions,
   cycleControls,
@@ -44,6 +48,8 @@ export type Page =
   | 'bonus'
   | 'membrane'
   | 'notebook'
+  | 'balance'
+  | 'tree'
 import { traits, alternatives } from './variants.ts'
 const paths = {
   microscope:
@@ -79,6 +85,11 @@ function panel(session: Session, page: Page) {
     : ''
   const returnTrip =
     session.active !== session.campaign ? button('campaign', 'Volver a mi campaña') : ''
+  if (page === 'tree') return treePanel(session.active)
+  if (page === 'balance') {
+    const reading = currentBalance(session.active)
+    if (reading) return balancePanel(reading)
+  }
   if (page === 'stages') return stagesPanel(session, close)
   if (page === 'membrane' && game.stage === '0B') return membranePanel(game)
   if (page === 'notebook' && game.stage === '0B')
@@ -103,14 +114,19 @@ function panel(session: Session, page: Page) {
               'https://openstax.org/books/biology-2e/pages/10-5-prokaryotic-cell-division',
               'OpenStax · División procariota',
             ]
-          : null
+          : id === '1B'
+            ? [
+                'https://openstax.org/books/biology-2e/pages/22-3-prokaryotic-metabolism',
+                'OpenStax · Metabolismo procariota',
+              ]
+            : null
     const extra =
       id === '1D'
         ? 'Esquiva de lado cuando veas la línea roja. Dos divisiones desbloquean la adhesión.'
         : id === '0A'
           ? 'El pulso amplía el alcance del campo durante unos instantes.'
           : id === '1B'
-            ? 'La elección afecta a tu linaje hasta la etapa 1D.'
+            ? 'B abre el balance y T muestra lo que heredaste.'
             : ''
     return `<section class="manual">${close}${title('Etapa ' + id + ' · Guía de campo', info.name)}
       <div class="manual-columns"><div>
@@ -142,6 +158,7 @@ function panel(session: Session, page: Page) {
         (session.active.notebook || (game.stage === '0B' && game.complete && game.channel?.membrane)
           ? entry('Cuaderno de 0B', 'N')
           : '') +
+        entry('Árbol del linaje', 'T') +
         entry('Etapas', simple ? 'Tab o G' : 'G') +
         (session.active === session.legacy ? '' : entry('Ventaja de etapa', 'R')) +
         entry('Pausa', 'Esc')
@@ -268,14 +285,14 @@ function map(w: World, canvas: HTMLCanvasElement) {
   dot(w.player, '#ffffff', 6)
 }
 
-export function interfaceLayer(action: (key: string) => void) {
+export function interfaceLayer(action: (key: string) => void, project: (p: Vec) => Vec) {
   const hud = document.getElementById('hud')!,
     modal = document.getElementById('modal')!
   const message = document.getElementById('message')!
   hud.innerHTML = `<button class="field-title" data-act="stages" title="Etapas del linaje · G" aria-label="Ver etapas del linaje">
     <span>Etapas</span>${stages.map((id) => `<b data-step="${id}">${id}</b>`).join('')}
     </button>
-    <aside class="lifeline">
+    ${treeButton}${habitatChoices}<aside class="lifeline">
       <header id="stageLabel"></header>
       <h2 id="stageName"></h2><div id="kind" hidden></div>
       <div id="generation"><span id="morph">Generalista</span> <span>Gen. <b id="gen">01</b></span></div>
@@ -285,13 +302,13 @@ export function interfaceLayer(action: (key: string) => void) {
         <div><span id="mintCount"></span><span id="amberCount"></span></div>
         <div id="segments"></div>
       </div>
-      ${cyclePanel}<div id="heritage" title="Al nadar con menos de 20 de energía usas la reserva de carbono" hidden></div><div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
+      ${cyclePanel}${substratePanel}<div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
         <header id="state"></header>
         <div id="note"></div>
         <div id="capture" hidden><i></i></div>
         ${cycleActions}<div id="pathways" hidden>
-          <button data-act="light"><kbd>1</kbd><span>Luz<small>Recupera energía en reposo</small></span></button>
-          <button data-act="mineral"><kbd>2</kbd><span>Minerales<small>Recarga antes el impulso</small></span></button>
+          <button data-act="light"><kbd>1</kbd><span>Fototrofía<small>Sigue la luz y guarda carbono para la sombra.</small></span></button>
+          <button data-act="mineral"><kbd>2</kbd><span>Quimiolitotrofía<small>Busca el cruce del donador y el aceptor.</small></span></button>
         </div>
         <div id="route" hidden></div><div id="rate"></div>
         <button id="bonus" data-act="bonus" hidden></button>
@@ -299,7 +316,7 @@ export function interfaceLayer(action: (key: string) => void) {
       </div>
       <footer>
         <button data-act="campaign" id="back" hidden>Volver a mi campaña</button>
-        <button data-act="observe" aria-pressed="false" title="Observar a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
+        ${balanceButton}<button data-act="observe" aria-pressed="false" title="Observar a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
         <button id="location" data-act="science">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>
         <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause'))}</nav>
       </footer>
@@ -310,7 +327,8 @@ export function interfaceLayer(action: (key: string) => void) {
       <span><kbd id="boost">Espacio</kbd><span id="pulseVerb"></span></span>
       <span><kbd>Rueda</kbd> Zoom</span>
     </div>${passagePanel}`
-  const cycle = cycleControls(hud),
+  const metabolic = metabolicHud(hud, project),
+    cycle = cycleControls(hud),
     passage = passageControls(hud)
   const byId = (id: string) => document.getElementById(id)!
   const put = (el: Element, value: string) => {
@@ -414,7 +432,7 @@ export function interfaceLayer(action: (key: string) => void) {
     const ch = game.stage === '0B' ? game.channel : undefined
     hud.classList.toggle('crossing', !!ch?.membrane)
     cycle.hide()
-    byId('heritage').hidden = true
+    metabolic.describe(session.active)
     byId('mixture').hidden = game.stage !== '0A' || !game.assembly
     passage.countdown(0)
     byId('book').hidden = true
@@ -429,7 +447,7 @@ export function interfaceLayer(action: (key: string) => void) {
           : 'Etapa') +
       ' ' +
       id
-    stageName.textContent = details.name
+    stageName.textContent = game.stage === '1B' && game.route ? routeName[game.route] : details.name
     generationRow.hidden = !late
     byId('back').hidden = session.active === session.campaign
     byId('moveVerb').textContent = id === '0A' ? 'Mover campo' : id === '0B' ? 'Mover' : 'Nadar'
@@ -489,10 +507,9 @@ export function interfaceLayer(action: (key: string) => void) {
       put(flux, atRest ? '≈ 0 u/s' : (ch.net > 0 ? 'Entra ' : 'Sale ') + value + ' u/s')
       byId('book').hidden = !game.complete
     }
-    const inherited = byId('heritage')
-    inherited.hidden = game.stage !== '1B' || !game.reserve
-    if (game.stage === '1B' && game.reserve)
-      put(inherited, 'Carbono heredado · ' + game.reserve.toFixed(1).replace('.', ','))
+    if (game.stage === '1B' && game.metabolism) metabolic.update(game)
+    if (game.stage === '1A' && game.depleted)
+      byId('lineageTree').classList.toggle('ready', !game.strategy && !game.fission)
     const select = game.stage === '1B' && !game.route
     const entry = guide[game.stage]
     put(state, game.complete ? entry.result : info.status)
@@ -503,12 +520,12 @@ export function interfaceLayer(action: (key: string) => void) {
           ? info.hint
           : entry.bridge
         : select
-          ? 'Tu elección se hereda en las siguientes etapas.'
+          ? 'Elige la fuente de energía. Ambas rutas necesitan carbono ámbar para crecer.'
           : info.hint,
     )
     pathways.hidden = !select
     advance.hidden = !game.complete
-    route.hidden = !game.route || (game.stage === '1B' && !game.complete)
+    route.hidden = !game.route || game.stage === '1B'
     if (game.route) put(route, routeName[game.route])
     hud.classList.toggle('achieved', game.complete)
     capture.parentElement!.hidden = game.complete || select

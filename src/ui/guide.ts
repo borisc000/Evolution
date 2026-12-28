@@ -25,16 +25,16 @@ export const guide = {
     verb: 'Absorber',
     goal: 'Reparte el ADN y elige una hija.',
     detail:
-      'Absorbe carbono con E. Usa 1 para crecer y 2 para guardar carbono y recuperar energía. La copia del ADN empieza con 55 de biomasa. Tras el reparto necesitas 100 de biomasa, 2 de reserva y 40 de energía. Pulsa F en un refugio o en agua tranquila. Elige una hija con 1, 2 o un clic.',
+      'Absorbe carbono con E. Al agotar una nube, elige un rasgo en T. Usa 1 para crecer y 2 para reservar. El ADN se copia desde 55 de biomasa. Tras el reparto necesitas 100 de biomasa, 2 de reserva y 40 de energía. Pulsa F y elige una hija con 1, 2 o un clic.',
     result: 'Primera fisión',
     bridge: 'Tu hija conserva una copia del ADN y su parte de la reserva.',
   },
   '1B': {
     name: 'Especialización metabólica',
     verb: 'Captar',
-    goal: 'Elige una fuente de energía y aprovéchala.',
+    goal: 'Sobrevive al cambio de corriente y alcanza 100 de biomasa.',
     detail:
-      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E o el clic sobre una fuente activa para especializarte. La luz también recupera energía al descansar. Al nadar con menos de 20 de energía usas el carbono heredado.',
+      'Mantén E o el clic sobre la luz o donde se cruzan los dos reactivos. Recoge carbono ámbar para crecer. Resiste 20 s consumiendo reservas en la sombra o siguiendo la interfaz química. Termina con 100 de biomasa y 20 de energía.',
     result: 'Metabolismo especializado',
     bridge:
       'Tu linaje conserva esta vía de obtención de energía. Ahora podrás incorporar nuevas estructuras.',
@@ -60,11 +60,15 @@ export const guide = {
   },
 } satisfies Record<StageId, Record<string, string>>
 
-export const routeName = { light: 'Fototrofía', mineral: 'Quimiotrofía' }
+export const routeName = { light: 'Fototrofía', mineral: 'Quimiolitotrofía' }
 export function routeNote(session: Session) {
   const game = session.active.game
   const path = metabolism(game)
   if (!path) return ''
+  if (game.stage === '1B')
+    return path === 'light'
+      ? 'La luz activa los pigmentos.'
+      : 'La reacción necesita los dos compuestos.'
   if (game.stage === '1D')
     return path === 'light'
       ? 'Recuperas energía en reposo en la laguna y el bosque.'

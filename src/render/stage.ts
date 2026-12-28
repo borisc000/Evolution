@@ -415,6 +415,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       bursts = []
       zoom = magnification = 1
     },
+    screenAt: (p: Vec) => ({ x: X(p.x), y: Y(p.y) }),
     worldAt: (p: Vec) => ({ x: x + (p.x - width / 2) / scale, y: y + (p.y - height / 2) / scale }),
     onEvent(e: World['events'][number]) {
       if (reduced) return

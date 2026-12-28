@@ -100,7 +100,7 @@ test('specialisation carries direction and resources into 1C, then the pose and 
   assert.equal(euk.player.angle, -2.1)
   assert.equal(euk.energy, 72)
   assert.equal(euk.reserve, 1.5)
-  assert.match(passageCopy(swimmer, euk).line, /minerales/)
+  assert.match(passageCopy(swimmer, euk).line, /oxidar compuestos inorgánicos/)
   euk.complete = true
   assert.ok(nextStage(run))
   const lagoon = run.game

@@ -5,6 +5,7 @@ import { nucleoids, stores, septum, protoplasm } from './divisionArt.ts'
 import { divisionWater, daughterNumbers } from './divisionWater.ts'
 import { drawHabitat } from './microbeHabitats.ts'
 import { annotateMicrobe, type Label } from './microbeLabels.ts'
+import { intakeArrow, metabolicCell } from './metabolicCell.ts'
 
 type Brush = CanvasRenderingContext2D
 type Node = Vec & { nx: number; ny: number; arc: number }
@@ -438,7 +439,7 @@ function prokaryote(c: Brush, s: Microbe, t: number, active: number): Label[] {
   return labels
 }
 
-function player(c: Brush, s: Microbe, t: number, active: number): Label[] {
+function player(c: Brush, s: Microbe, t: number, active: number, observing: boolean): Label[] {
   if (s.stage === '1A') return prokaryote(c, s, t, active)
   const { player: p, route, stage, nucleus } = s
   const speed = Math.min(1, Math.hypot(p.vx, p.vy) / 140)
@@ -465,6 +466,26 @@ function player(c: Brush, s: Microbe, t: number, active: number): Label[] {
   c.stroke(skin.hull)
   c.save()
   c.clip(skin.hull)
+  if (stage === '1B' && s.metabolism) {
+    const local = metabolicCell(c, s, t, skin.points, ax, ay)
+    c.restore()
+    bilayer(c, skin, photo ? pigment : mint, t, Math.round(1.87 * p.r))
+    transport(c, skin, t, active, amber)
+    if (observing) intakeArrow(c, s, skin.points, angle)
+    c.restore()
+    // Keep the four callouts in cyclic order while turning. Their lines
+    // track the material points continuously, including during a dash.
+    const quarter = Math.round(p.angle / (PI / 2)) * (PI / 2)
+    return local.map((label) => {
+      const { x, y } = label.point
+      const corner = { x: Math.sign(x) * p.r, y: Math.sign(y) * p.r }
+      return {
+        ...label,
+        point: anchor(label.point),
+        restingPoint: route ? world(corner, p, quarter) : world(label.point, p, p.angle),
+      }
+    })
+  }
   cytoplasm(c, skin, t, s.reserve, false)
   // The nucleus moves aside to make room for the incoming symbiont.
   const bearing = s.partner ? Math.atan2(s.partner.y - p.y, s.partner.x - p.x) - angle : 0
@@ -526,11 +547,11 @@ export function drawMicrobe(
 ): void {
   ctx.save()
   ctx.save()
-  if (observing) ctx.globalAlpha *= 0.55
+  if (observing) ctx.globalAlpha *= state.stage === '1B' && state.metabolism ? 0.79 : 0.55
   if (state.stage === '1A' && state.cycle) divisionWater(ctx, state, time, observing)
   const active = drawHabitat(ctx, state, time)
   ctx.restore()
-  const labels = player(ctx, state, time, active)
+  const labels = player(ctx, state, time, active, observing)
   if (observing) annotateMicrobe(ctx, state.player, labels)
   if (state.stage === '1A') daughterNumbers(ctx, state)
   ctx.restore()

@@ -31,7 +31,7 @@ const milestone = {
   '0A': ['Estabiliza 2 agregados', 'Dos agregados estables'],
   '0B': ['Reúne 12 segmentos', 'Doce segmentos de membrana'],
   '1A': ['Alcanza 35 de biomasa', '35 de biomasa'],
-  '1B': ['Logra un 40 % de especialización', '40 % de especialización'],
+  '1B': ['Alcanza 40 de biomasa', '40 de biomasa'],
   '1C': ['Forma el 50 % del núcleo', 'Núcleo al 50 %'],
   '1D': ['2 capturas o 40 de biomasa', 'Primeras reservas'],
 }

@@ -170,7 +170,7 @@ export function tickCycle(s: Microbe, input: EarlyInput, activeRate: number) {
   if (!storing && s.biomass < 100) {
     const used = Math.min(
       s.reserve,
-      dt * growthPerSecond * activeRate,
+      dt * growthPerSecond * activeRate * (s.strategy === 'storage' ? 0.88 : 1),
       (100 - s.biomass) / yieldPerCarbon,
     )
     s.reserve -= used

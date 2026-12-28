@@ -104,7 +104,7 @@ export function passageCopy(from: Early, to: Simulation) {
       line:
         to.route === 'light'
           ? 'El linaje conserva los pigmentos que captan la luz.'
-          : 'El linaje conserva sus enzimas para obtener energía de los minerales.',
+          : 'Tus enzimas permiten obtener energía al oxidar compuestos inorgánicos.',
       duration: 3.15,
     }
   return {

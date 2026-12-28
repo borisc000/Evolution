@@ -1,3 +1,5 @@
+import { forage } from './helpers/forage.ts'
+import { canStudy, selectTransport } from '../src/campaign/research.ts'
 import { canDivide } from '../src/campaign/microbe.ts'
 import { cloudPosition, goal, legs } from '../src/campaign/channel.ts'
 import { test } from 'node:test'
@@ -34,6 +36,7 @@ const idle = { x: 0, y: 0, feed: false, dash: false, aim: null }
 
 // Follow the closest visible resource, resampling the pointer at 10 Hz.
 function navigate(s: Early, frame: number, choice: 1 | 2): EarlyInput {
+  if (s.stage === '1B' && s.route && s.metabolism) return forage(s)
   if (s.stage === '0A' && s.bonds === 6) return idle
   if (s.stage === '1A' && s.cycle) {
     if (s.cycle.daughters.length === 2) return { ...idle, choice }
@@ -87,8 +90,9 @@ for (const choice of [1, 2] as const) {
       if (run.game.stage === '1B') assert.equal(run.game.route, null)
       if (run.game.stage === '1C') assert.equal(run.game.route, route)
       const s = run.game
-      for (let frame = 0; frame < 3000 && !s.complete; frame++) {
+      for (let frame = 0; frame < 4800 && !s.complete; frame++) {
         if (needsMembrane(s)) assert.ok(selectMembrane(run, choice === 1 ? 'rapid' : 'retentive'))
+        if (canStudy(s)) assert.ok(selectTransport(run, choice === 1 ? 'storage' : 'active'))
         stepEarly(run, navigate(s, frame, choice), 0.1)
       }
       if (s.stage === '0B') reserve = 4 * s.channel!.inside
@@ -103,6 +107,11 @@ for (const choice of [1, 2] as const) {
     assert.equal(run.game.stage, '1D')
     const w = run.game.world
     assert.equal(w.metabolism, route)
+    assert.equal(run.transport, choice === 1 ? 'storage' : 'active')
+    assert.ok(run.study)
+    assert.equal(run.study.metabolism?.phase, 'passed')
+    assert.equal(run.study.biomass, 100)
+    assert.equal(run.study.route, route)
     assert.equal(w.player.generation, 2)
     assert.equal(w.divisions, 0)
     while (w.phase === 'playing' && w.time < 140) {
@@ -141,7 +150,7 @@ for (const reward of ['focus', 'mobility'] as const) {
       assert.ok(!chooseBonus(game, reward))
       assert.ok(!offerBonus(game, { ...idle, feed: true }))
       let count = 0
-      for (let frame = 0; frame < 3000 && !game.complete; frame++) {
+      for (let frame = 0; frame < 4800 && !game.complete; frame++) {
         if (needsMembrane(game))
           assert.ok(selectMembrane(run, reward === 'focus' ? 'rapid' : 'retentive'))
         const input = navigate(game, frame, reward === 'focus' ? 1 : 2)

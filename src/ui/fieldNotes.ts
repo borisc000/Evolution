@@ -21,9 +21,9 @@ export const fieldNotes = {
   },
   '1B': {
     title: 'Fuentes de energía',
-    fact: 'Los fotótrofos captan energía de la luz. Los quimiolitótrofos la obtienen al oxidar compuestos inorgánicos.',
+    fact: 'Los fotótrofos captan luz. Los quimiolitótrofos oxidan compuestos inorgánicos transfiriendo electrones a un aceptor.',
     model:
-      'Al elegir entre luz y minerales, decides en segundos una especialización que puede evolucionar a lo largo de muchas generaciones.',
+      'Ambas rutas usan carbono orgánico. La barra de energía resume el trabajo que puede realizar la célula.',
   },
   '1C': {
     title: 'Endosimbiosis',

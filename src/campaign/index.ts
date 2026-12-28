@@ -9,6 +9,8 @@ import {
   validRecord,
   type Record0B,
 } from './channel.ts'
+import { enableMetabolism, validMetabolism } from './metabolism.ts'
+import { isStrategy, type Strategy } from './research.ts'
 import type { Membrane } from './exchange.ts'
 import {
   aggregates,
@@ -45,6 +47,9 @@ export interface Journey {
   entry?: Simulation
   crossing?: Origin
   previous?: Record0B
+  transport?: Strategy
+  // An immutable final reading, available from the tree after 1B.
+  study?: Microbe
   notebook?: { current: Record0B; previous?: Record0B }
   history: { stage: EarlyId; seconds: number }[]
   remainder: number
@@ -111,6 +116,11 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
       : previous.nutrients / 5
   }
   if (id === '1A') enableCycle(microbe)
+  if (id === '1B')
+    enableMetabolism(
+      microbe,
+      previous?.stage === '1A' && previous.strategy ? previous.strategy : 'storage',
+    )
   if (previous?.stage === '1B' && id === '1C') {
     // Keep the same swimmer in frame across this generational change.
     const { x, y, angle } = previous.player
@@ -166,6 +176,10 @@ export function nextStage(run: Journey) {
   if (current.stage === '1D' || !current.complete) return false
   const id = stages[stages.indexOf(current.stage) + 1]
   const following = startStage(id, run.seed, current.route, current)
+  if (current.stage === '1A' && current.strategy) run.transport = current.strategy
+  if (current.stage === '1B' && current.metabolism) {
+    run.study = structuredClone(current)
+  }
   run.history.push({ stage: current.stage, seconds: current.time })
   if (current.stage === '0B' && current.channel?.membrane) {
     run.notebook = { current: record(current) }
@@ -230,6 +244,17 @@ export function restoreJourney(data: string | null): Journey | null {
       !Number.isFinite(run.remainder)
     )
       return null
+    if (run.transport !== undefined && !isStrategy(run.transport)) return null
+    if (
+      run.study !== undefined &&
+      (!run.study?.complete ||
+        !run.study.metabolism ||
+        (run.transport && run.study.strategy !== run.transport) ||
+        !validGame(run.study) ||
+        (run.game.stage !== '1C' && run.game.stage !== '1D') ||
+        run.study.route !== metabolism(run.game))
+    )
+      return null
     if (run.remainder < 0 || run.remainder >= FIXED_DT || !validGame(run.game)) return null
     if (run.entry && (run.entry.stage !== run.game.stage || !validGame(run.entry))) return null
     if (
@@ -246,6 +271,11 @@ export function restoreJourney(data: string | null): Journey | null {
       if (s?.stage === '0A' && !s.complete && !s.assembly) enableAssembly(s)
       if (s?.stage === '1A' && !s.complete && !s.cycle) enableCycle(s)
       if (s?.stage === '0B' && !s.complete && !s.channel) s.channel = createChannel(run.seed)
+      if (s?.stage === '1B' && !s.complete && !s.metabolism) {
+        enableMetabolism(s, run.transport ?? 'storage')
+        if (!validMetabolism(s)) return null
+      }
+      if (s?.stage === '1B' && run.transport && s.strategy !== run.transport) return null
     }
     if (run.crossing && (!needsMembrane(run.crossing) || !validGame(run.crossing))) return null
     if (run.game.stage === '0B' && run.game.channel?.membrane && !run.crossing) return null
@@ -285,8 +315,14 @@ function validGame(state: Simulation) {
       (!state.aperture || state.lipids !== sectors || !insideCount(state))
     )
       return false
-  } else if (state.cycle && !validCycle(state)) return false
-  else if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
+  } else {
+    if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
+    if (state.strategy !== undefined && !isStrategy(state.strategy)) return false
+    if (state.depleted !== undefined && typeof state.depleted !== 'boolean') return false
+    if (state.cycle && !validCycle(state)) return false
+    if (state.metabolism !== undefined && (!state.metabolism || !validMetabolism(state)))
+      return false
+  }
   const p = focus(state)
   return Number.isFinite(p.x + p.y) && readings(state).meters.every((g) => Number.isFinite(g.value))
 }
