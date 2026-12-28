@@ -9,9 +9,9 @@ export const fieldNotes = {
   },
   '0B': {
     title: 'Permeabilidad selectiva',
-    fact: 'Incluso cuando está cerrada, una membrana de lípidos deja pasar algunas moléculas con más facilidad que otras.',
+    fact: 'Una bicapa cerrada puede dejar pasar moléculas pequeñas. En la difusión pasiva de este soluto neutro, el flujo neto va de mayor a menor concentración.',
     model:
-      'En tu vesícula, los nutrientes escapan por los huecos. El juego detiene todas las fugas al completar los 20 segmentos.',
+      'El ámbar representa soluto y el azul, agua. E o el clic aceleran el intercambio en ambos sentidos. Suelta E en agua pobre y usa el pulso para reducir la pérdida.',
   },
   '1A': {
     title: 'Fisión binaria',

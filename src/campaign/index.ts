@@ -1,5 +1,25 @@
 import { createWorld, FIXED_DT, type Vec, type World } from '../sim/world.ts'
-import { createOrigin, originFocus, originReadout, tickOrigin, type Origin } from './origin.ts'
+import {
+  channelReadout,
+  createChannel,
+  startChannel,
+  record,
+  tickChannel,
+  validChannel,
+  validRecord,
+  type Record0B,
+} from './channel.ts'
+import type { Membrane } from './exchange.ts'
+import {
+  aggregates,
+  insideCount,
+  sectors,
+  createOrigin,
+  originFocus,
+  originReadout,
+  tickOrigin,
+  type Origin,
+} from './origin.ts'
 import {
   createMicrobe,
   microbeFocus,
@@ -19,6 +39,9 @@ export interface Journey {
   // Keep only this stage’s entry state. A retry restores inherited resources
   // and positions, without duplicating the whole history of the simulation.
   entry?: Simulation
+  crossing?: Origin
+  previous?: Record0B
+  notebook?: { current: Record0B; previous?: Record0B }
   history: { stage: EarlyId; seconds: number }[]
   remainder: number
 }
@@ -42,7 +65,8 @@ export function focus(game: Early): Vec {
 }
 
 export function readings(game: Early): Readout {
-  return isOrigin(game) ? originReadout(game) : microbeReadout(game)
+  if (!isOrigin(game)) return microbeReadout(game)
+  return game.channel ? channelReadout(game) : originReadout(game)
 }
 
 export function metabolism(game: Simulation): Route | null {
@@ -51,7 +75,9 @@ export function metabolism(game: Simulation): Route | null {
 
 function startStage(id: StageId, seed: number, route: Route | null, previous?: Early): Simulation {
   if (id === '0A' || id === '0B') {
-    return createOrigin(id, seed, previous && isOrigin(previous) ? previous : undefined)
+    const origin = createOrigin(id, seed, previous && isOrigin(previous) ? previous : undefined)
+    if (id === '0B') origin.channel = createChannel(seed)
+    return origin
   }
   if (id === '1D') {
     const world = createWorld(seed)
@@ -70,7 +96,10 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
     id === '1C' ? (route ?? 'light') : null,
     previous && !isOrigin(previous) ? previous : undefined,
   )
-  if (previous?.stage === '0B') microbe.reserve = previous.nutrients / 5
+  if (previous?.stage === '0B')
+    microbe.reserve = previous.channel?.membrane
+      ? 4 * previous.channel.inside
+      : previous.nutrients / 5
   return microbe
 }
 
@@ -78,7 +107,34 @@ export function newJourney(seed = 43, id: StageId = '0A', route: Route | null = 
   return { version: 1, seed, game: startStage(id, seed, route), history: [], remainder: 0 }
 }
 
+export function needsMembrane(s: Simulation) {
+  return (
+    s.stage === '0B' && !s.complete && !!s.channel && s.lipids >= sectors && !s.channel.membrane
+  )
+}
+
+export function selectMembrane(run: Journey, kind: Membrane) {
+  const s = run.game
+  if (s.stage !== '0B' || !needsMembrane(s)) return false
+  run.crossing = structuredClone(s)
+  startChannel(s, kind)
+  run.remainder = 0
+  return true
+}
+
+export function retryComparison(run: Journey) {
+  const s = run.game
+  if (s.stage !== '0B' || !s.complete || !s.channel?.membrane || !run.crossing) return false
+  run.previous = record(s)
+  run.game = structuredClone(run.crossing)
+  startChannel(run.game, s.channel.membrane === 'rapid' ? 'retentive' : 'rapid')
+  run.remainder = 0
+  return true
+}
+
 export function restartStage(run: Journey) {
+  delete run.crossing
+  delete run.previous
   run.game = run.entry
     ? structuredClone(run.entry)
     : startStage(run.game.stage, run.seed, metabolism(run.game))
@@ -91,6 +147,12 @@ export function nextStage(run: Journey) {
   const id = stages[stages.indexOf(current.stage) + 1]
   const following = startStage(id, run.seed, current.route, current)
   run.history.push({ stage: current.stage, seconds: current.time })
+  if (current.stage === '0B' && current.channel?.membrane) {
+    run.notebook = { current: record(current) }
+    if (run.previous) run.notebook.previous = run.previous
+  }
+  delete run.crossing
+  delete run.previous
   run.entry = structuredClone(following)
   run.game = following
   run.remainder = 0
@@ -101,16 +163,28 @@ export function nextStage(run: Journey) {
 // animation frames, including when the microscope slows time by half.
 export function stepEarly(run: Journey, input: EarlyInput, dt: number): boolean {
   const game = run.game
-  if (game.stage === '1D' || game.complete || !Number.isFinite(dt) || dt <= 0) return false
+  if (
+    game.stage === '1D' ||
+    game.complete ||
+    needsMembrane(game) ||
+    !Number.isFinite(dt) ||
+    dt <= 0
+  )
+    return false
   run.remainder += dt
   let sampled = false
   while (run.remainder >= FIXED_DT - 1e-10 && !game.complete) {
     run.remainder = Math.max(0, run.remainder - FIXED_DT)
     const commands =
       sampled && (input.dash || input.choice) ? { ...input, dash: false, choice: undefined } : input
-    if (isOrigin(game)) tickOrigin(game, commands)
-    else tickMicrobe(game, commands)
+    if (!isOrigin(game)) tickMicrobe(game, commands)
+    else if (game.channel?.membrane) tickChannel(game, commands)
+    else tickOrigin(game, commands)
     sampled = true
+    if (needsMembrane(game)) {
+      run.remainder = 0
+      break
+    }
   }
   if (game.complete) {
     run.remainder = 0
@@ -145,6 +219,19 @@ export function restoreJourney(data: string | null): Journey | null {
       )
     )
       return null
+    // A completed 0.3 crossing still advances at its original exchange rate.
+    for (const s of [run.game, run.entry]) {
+      if (s?.stage === '0B' && !s.complete && !s.channel) s.channel = createChannel(run.seed)
+    }
+    if (run.crossing && (!needsMembrane(run.crossing) || !validGame(run.crossing))) return null
+    if (run.game.stage === '0B' && run.game.channel?.membrane && !run.crossing) return null
+    if (run.previous && (!run.crossing || !validRecord(run.previous))) return null
+    if (
+      run.notebook &&
+      (!validRecord(run.notebook.current) ||
+        (run.notebook.previous && !validRecord(run.notebook.previous)))
+    )
+      return null
     return run
   } catch {
     return null
@@ -156,6 +243,23 @@ function validGame(state: Simulation) {
   if (!Number.isFinite(state.time) || typeof state.complete !== 'boolean') return false
   if (isOrigin(state)) {
     if (!Array.isArray(state.motes) || !Array.isArray(state.wall)) return false
+    if (state.channel && (state.stage !== '0B' || !validChannel(state.channel))) return false
+    if (state.aperture) {
+      const { groups, previous, growth } = state.aperture
+      if (
+        !Array.isArray(groups) ||
+        groups.length !== aggregates ||
+        !Number.isFinite(previous?.x + previous?.y) ||
+        !groups.every((g) => Number.isFinite(g.x + g.y + g.vx + g.vy + g.grace))
+      )
+        return false
+      if (growth && !state.motes.some((p) => p.phase === 'edge')) return false
+    }
+    if (
+      state.channel?.membrane &&
+      (!state.aperture || state.lipids !== sectors || !insideCount(state))
+    )
+      return false
   } else if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
   const p = focus(state)
   return Number.isFinite(p.x + p.y) && readings(state).meters.every((g) => Number.isFinite(g.value))

@@ -1,0 +1,327 @@
+.nb-sheet {
+  --gutter: clamp(20px, 2.5vw, 36px);
+  --rule: 1px solid #31515b;
+  width: min(95vw, 1100px);
+  margin: auto;
+  padding: clamp(18px, 3vh, 30px) var(--gutter);
+  border: var(--rule);
+  border-radius: 16px;
+  background: #07242d;
+  color: #f1fffa;
+  animation: arrive 0.2s ease-out;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.nb-sheet header,
+.nb-sheet footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nb-sheet header {
+  justify-content: space-between;
+  padding-bottom: 1.15em;
+  border-bottom: var(--rule);
+}
+.nb-sheet header span {
+  color: #abc7d0;
+  font: 0.88em var(--mono);
+}
+.nb-sheet h1 {
+  margin: 0.14em 0 0;
+  font-size: clamp(24px, 2.25vw, 32px);
+  line-height: 1.18;
+  letter-spacing: -0.03em;
+}
+.nb-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.98fr) minmax(290px, 1fr);
+  gap: var(--gutter);
+  padding-block: 1.35em;
+}
+.nb-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+}
+.nb-sheet th {
+  font-weight: 620;
+}
+.nb-sheet th:first-child {
+  text-align: left;
+}
+.nb-sheet thead th {
+  color: #b0cbd3;
+  font-size: 0.87em;
+  font-weight: 500;
+  padding: 0 0 0.55em;
+}
+.nb-sheet td,
+.nb-sheet tbody th {
+  border-top: 1px solid #25444d;
+  padding: 0.55em 0;
+}
+.nb-sheet th span {
+  color: #a7c2c9;
+  font-size: 0.88em;
+  font-weight: 500;
+}
+.nb-sheet th i {
+  display: inline-block;
+  width: 1.7em;
+  border-top: 3px solid currentColor;
+  margin: 0 0.58em 0.25em 0;
+}
+.nb-sheet td {
+  font-family: var(--mono);
+  color: #e3f3f4;
+}
+.nb-sheet td:nth-child(2) {
+  color: inherit;
+  font-weight: bold;
+}
+.nb-current {
+  color: var(--mint);
+}
+.nb-previous {
+  color: #ffc270;
+}
+.nb-sheet .nb-previous i {
+  border-top-style: dashed;
+}
+.nb-sheet fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 1.15em 0 0;
+}
+.nb-sheet legend,
+.nb-sheet input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nb-sheet label {
+  display: inline-block;
+  padding: 0.5em 1em;
+  font-size: 0.93em;
+  font-weight: 660;
+  color: #c0d7df;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.nb-sheet label:hover {
+  background: #ffffff0a;
+}
+.nb-sheet input:checked + label {
+  color: var(--mint);
+  background: #11433f;
+  border-color: #368576;
+}
+.nb-sheet input:focus-visible + label {
+  outline: 2px solid #e6fff8;
+  outline-offset: 2px;
+}
+.nb-sheet figure {
+  display: none;
+  margin: 1em 0 0;
+}
+#nb-tab-net:checked ~ #nb-net,
+#nb-tab-inside:checked ~ #nb-inside,
+#nb-tab-inflow:checked ~ #nb-inflow,
+#nb-tab-outflow:checked ~ #nb-outflow {
+  display: block;
+}
+.nb-sheet figcaption {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25em 1em;
+  font-size: 0.88em;
+  font-weight: 560;
+  color: #c4dde2;
+}
+.nb-sheet svg {
+  display: block;
+  width: 100%;
+}
+.nb-sheet text {
+  font: 13px var(--mono);
+  fill: #a9c9cf;
+}
+.nb-rule {
+  stroke: #2a4b53;
+}
+.nb-sheet aside {
+  padding-left: var(--gutter);
+  border-left: var(--rule);
+}
+.nb-sheet h2 {
+  font-size: 1.4em;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.nb-sheet aside svg {
+  margin: 0.75em 0 0.95em;
+  border-radius: 8px;
+  background: #051d26;
+}
+.nb-sheet aside text {
+  fill: #d8ebe9;
+  font:
+    600 14px 'Manrope Variable',
+    sans-serif;
+}
+.nb-sheet p {
+  font-size: 0.96em;
+  line-height: 1.5;
+  margin: 0.6em 0 0;
+  text-wrap: pretty;
+}
+.nb-sheet .nb-context {
+  color: #abc7d0;
+  font-size: 0.9em;
+  margin-top: 1.15em;
+}
+.nb-sheet h3 {
+  color: var(--mint);
+  font-size: 1em;
+  margin: 1.16em 0 0;
+}
+.nb-sheet kbd {
+  padding: 0.06em 0.35em;
+}
+.nb-sheet footer {
+  border-top: var(--rule);
+  padding-top: 1.2em;
+}
+.nb-sheet button {
+  padding: 0.74em 1.2em;
+  font-weight: 660;
+  border: 1px solid #59958f;
+  border-radius: 7px;
+  color: var(--mint);
+}
+.nb-sheet button[data-act='return'] {
+  margin-right: auto;
+  padding-inline: 0;
+  color: #b9d0d8;
+  border-color: transparent;
+}
+.nb-sheet button:hover {
+  border-color: var(--mint);
+  color: #e9fff7;
+}
+.nb-sheet button[data-act='advance'] {
+  background: var(--mint);
+  color: #07242d;
+  border-color: transparent;
+}
+.nb-sheet button[data-act='advance']:hover {
+  background: #b4ffe7;
+}
+@media (max-width: 1000px), (max-height: 780px) {
+  .nb-sheet {
+    --gutter: 24px;
+    font-size: 14px;
+  }
+  .nb-body {
+    padding-block: 1.15em;
+  }
+  .nb-sheet aside svg {
+    max-height: 108px;
+  }
+  .nb-sheet fieldset {
+    margin-top: 0.8em;
+  }
+}
+@media (max-width: 1000px) {
+  .nb-sheet figure text {
+    font-size: 16px;
+  }
+}
+@media (min-width: 821px) and (max-height: 680px) {
+  .nb-sheet {
+    padding-block: 14px;
+  }
+  .nb-sheet header {
+    padding-bottom: 0.75em;
+  }
+  .nb-sheet footer {
+    padding-top: 0.75em;
+  }
+  .nb-body {
+    padding-block: 0.8em;
+  }
+  .nb-sheet aside svg {
+    max-height: 88px;
+  }
+  .nb-sheet figure svg {
+    max-height: 31vh;
+  }
+}
+@media (max-width: 820px) {
+  .nb-sheet {
+    width: min(95vw, 640px);
+    --gutter: 18px;
+  }
+  .nb-body {
+    display: block;
+  }
+  .nb-sheet aside {
+    padding: 1.2em 0 0;
+    margin-top: 1.2em;
+    border: 0;
+    border-top: var(--rule);
+  }
+  .nb-sheet aside svg {
+    max-width: 300px;
+  }
+  .nb-sheet footer,
+  .nb-sheet header {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 540px) {
+  .nb-sheet {
+    --gutter: 12px;
+  }
+  .nb-sheet table {
+    font-size: 0.9em;
+  }
+  .nb-sheet th span {
+    display: block;
+  }
+  .nb-sheet th i {
+    width: 1em;
+  }
+  .nb-sheet label {
+    padding-inline: 0.65em;
+  }
+  .nb-sheet figure text {
+    font-size: 18px;
+  }
+  .nb-sheet footer button {
+    width: 100%;
+  }
+}
+
+.nb-sheet .nb-zero {
+  stroke: #b0cbd3;
+  stroke-dasharray: 4 4;
+}
+.nb-sheet h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.nb-sheet h2 a {
+  font-size: 13px;
+  font-weight: 500;
+  color: #b8d8e1;
+  text-underline-offset: 3px;
+}

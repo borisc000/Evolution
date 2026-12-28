@@ -1,7 +1,10 @@
+import { cloudPosition, goal, legs } from '../src/campaign/channel.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   newJourney,
+  needsMembrane,
+  selectMembrane,
   isOrigin,
   isPractice,
   nextStage,
@@ -30,6 +33,16 @@ const idle = { x: 0, y: 0, feed: false, dash: false, aim: null }
 
 // Follow the closest visible resource, resampling the pointer at 10 Hz.
 function navigate(s: Early, frame: number, choice: 1 | 2): EarlyInput {
+  if (s.stage === '0B' && s.channel?.membrane) {
+    const ch = s.channel
+    const near = ch.travel >= legs[ch.leg].duration
+    return {
+      ...idle,
+      aim: near ? goal(ch) : cloudPosition(ch),
+      feed: true,
+      dash: near && s.cooldown === 0,
+    }
+  }
   const p = s.player
   const targets: Vec[] = isOrigin(s)
     ? s.motes.filter((m) => m.phase === 'free' && wanted(s)[m.kind])
@@ -52,6 +65,7 @@ for (const choice of [1, 2] as const) {
   const route = choice === 1 ? 'light' : 'mineral'
   test('0A to adhesion, with a save and a retry at each stage: ' + route, () => {
     let run = newJourney()
+    let reserve = 0
     for (const stage of stages) {
       assert.equal(run.game.stage, stage)
       assert.equal(nextStage(run), false)
@@ -62,12 +76,15 @@ for (const choice of [1, 2] as const) {
       assert.deepEqual(retry, run)
       if (run.game.stage === '1D') break
       if (run.game.stage === '0B') assert.equal(run.game.bonds, 6)
-      if (run.game.stage === '1A') assert.equal(run.game.reserve, 2)
+      if (run.game.stage === '1A') assert.equal(run.game.reserve, reserve)
       if (run.game.stage === '1B') assert.equal(run.game.route, null)
       if (run.game.stage === '1C') assert.equal(run.game.route, route)
       const s = run.game
-      for (let frame = 0; frame < 700 && !s.complete; frame++)
+      for (let frame = 0; frame < 3000 && !s.complete; frame++) {
+        if (needsMembrane(s)) assert.ok(selectMembrane(run, choice === 1 ? 'rapid' : 'retentive'))
         stepEarly(run, navigate(s, frame, choice), 0.1)
+      }
+      if (s.stage === '0B') reserve = 4 * s.channel!.inside
       assert.ok(s.complete)
       run = restoreJourney(JSON.stringify(run))!
       assert.equal(nextStage(run), true)
@@ -117,7 +134,9 @@ for (const reward of ['focus', 'mobility'] as const) {
       assert.ok(!chooseBonus(game, reward))
       assert.ok(!offerBonus(game, { ...idle, feed: true }))
       let count = 0
-      for (let frame = 0; frame < 700 && !game.complete; frame++) {
+      for (let frame = 0; frame < 3000 && !game.complete; frame++) {
+        if (needsMembrane(game))
+          assert.ok(selectMembrane(run, reward === 'focus' ? 'rapid' : 'retentive'))
         const input = navigate(game, frame, reward === 'focus' ? 1 : 2)
         stepEarly(run, input, 0.1)
         assert.ok(!offerBonus(game, idle))

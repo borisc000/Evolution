@@ -15,11 +15,12 @@ export const guide = {
   '0B': {
     name: 'Protocélula',
     verb: 'Atraer',
-    goal: 'Cierra la membrana y retén nutrientes.',
+    goal: 'Cierra la membrana y cruza tres corrientes con reserva.',
     detail:
-      'Recoge lípidos turquesa hasta cerrar los 20 segmentos. Atrae diez nutrientes ámbar y mantén E durante tres segundos. El pulso aumenta el alcance y reduce las fugas.',
-    result: 'Membrana cerrada',
-    bridge: 'La vesícula conserva su reserva. La primera célula usará esos nutrientes para crecer.',
+      'Guía la abertura hacia los lípidos turquesa o los agregados violetas que se escapen. Mantén E para atraerlos. Con 20 segmentos, elige membrana. Llena la reserva en la nube ámbar y llega a cada círculo con el mínimo indicado. Espacio reduce las pérdidas.',
+    result: 'Travesía completa',
+    bridge:
+      'Tu reserva ayudará a la primera célula a crecer. Abre el cuaderno para comparar membranas.',
   },
   '1A': {
     name: 'Célula procariota',

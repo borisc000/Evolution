@@ -1,3 +1,4 @@
+import { drawChannel } from '../campaign/channelArt.ts'
 import * as T from 'three'
 import { focus, isOrigin, type Early } from '../campaign/index.ts'
 import { drawOrigin } from '../campaign/originArt.ts'
@@ -12,7 +13,10 @@ export function precursors() {
   const random = rng(132)
   const pos: number[] = [],
     drift: number[] = []
-  for (let i = 0; i < 4500; i++) {
+  // Only the ambient GPU tracers vary during a rendering benchmark.
+  const requested = new URLSearchParams(location.search).get('tracers')
+  const count = requested === '2000' ? 2000 : requested === '10000' ? 10000 : 4500
+  for (let i = 0; i < count; i++) {
     pos.push((random() - 0.5) * 2550, (random() - 0.5) * 1660, 0)
     drift.push(random() * 6.283, random(), random())
   }
@@ -70,7 +74,8 @@ export function precursors() {
       ctx.save()
       ctx.translate(width / 2 - x * scale, height / 2 - y * scale)
       ctx.scale(scale, scale)
-      if (isOrigin(game)) drawOrigin(ctx, game, time, observing)
+      if (isOrigin(game) && game.channel?.membrane) drawChannel(ctx, game, time, observing)
+      else if (isOrigin(game)) drawOrigin(ctx, game, time, observing)
       else drawMicrobe(ctx, game, time, observing)
       ctx.restore()
     },

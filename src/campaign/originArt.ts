@@ -3,11 +3,15 @@ import { annotateMicrobe, type Label } from './microbeLabels.ts'
 import {
   aggregates,
   aggregateSize,
+  halfGap,
   intakeInterval,
+  lipidAngle,
+  openingAngle,
   pulseSpan,
   reach,
   retention,
   sectorAngle,
+  sectorWidth,
   sectors,
   stabilization,
   wallAt,
@@ -45,7 +49,7 @@ function line(
 }
 
 function freeMotes(c: Brush, s: Origin, time: number) {
-  const free = s.motes.filter((p) => p.phase === 'free')
+  const free = s.motes.filter((p) => p.phase === 'free' && (!s.channel || p.kind === 'mint'))
   const needs = wanted(s)
   const range = reach(s)
   const proto = s.stage === '0B'
@@ -206,6 +210,103 @@ function focus(c: Brush, s: Origin, t: number) {
   if (s.held) arc(c, x, y, 27, '#c8fff0', 2.54, s.held / stabilization)
 }
 
+// Through the opening only the watery interior is visible. The two rows
+// of polar heads meet their tails at the middle of each occupied sector.
+function bilayer(c: Brush, s: Origin) {
+  const { x, y } = s.player
+  const gate = s.aperture
+  const opening = openingAngle(s)
+  const gap = halfGap(s)
+  const edge = gate?.growth
+  for (const p of s.motes) {
+    if (p.phase !== 'wall' && p.phase !== 'edge') continue
+    let center = lipidAngle(s, p.slot)
+    let width = sectorWidth
+    if (edge && p.phase === 'edge') {
+      width *= edge.fraction
+      center = opening + edge.side * (gap + width / 2)
+      c.fillStyle = '#c1fae0'
+      dot(c, p.x, p.y, 3)
+    }
+    const count = Math.ceil((width / sectorWidth) * 5)
+    for (let j = 0; j < count; ++j) {
+      const a = center + ((j + 0.5) / count - 0.5) * width
+      const radius = wallAt(s, a)
+      const u = cos(a),
+        v = sin(a)
+      const cx = x + radius * u,
+        cy = y + radius * v
+      for (const side of [-1, 1]) {
+        const hx = cx + side * 3.6 * u,
+          hy = cy + side * 3.6 * v
+        for (const tail of [-0.7, 0.7]) {
+          line(c, hx, hy, cx - tail * v, cy + tail * u, '#66cdafac', 0.74)
+        }
+        c.fillStyle = side > 0 ? '#83eac6' : '#5ec7b0'
+        dot(c, hx, hy, side > 0 ? 1.31 : 1.12)
+      }
+    }
+  }
+  if (gap === 0) return
+  for (const side of [-1, 1]) {
+    const a = opening + side * gap
+    const r = wallAt(s, a)
+    c.fillStyle = '#c3ffe2'
+    dot(c, x + r * cos(a), y + r * sin(a), 2.35)
+  }
+  // A pair of ticks marks the real direction of escape. A pulse adds a
+  // temporary row of blue tracers in the gap, distinct from the lipids.
+  const u = cos(opening),
+    v = sin(opening)
+  const radius = wallAt(s, opening)
+  for (const side of [-1, 1]) {
+    line(
+      c,
+      x + (radius + 5) * u - side * 6 * v,
+      y + (radius + 5) * v + side * 6 * u,
+      x + (radius + 11) * u,
+      y + (radius + 11) * v,
+      '#b8dcf5dc',
+      1.6,
+    )
+  }
+  if (s.pulse) {
+    c.fillStyle = '#96d6ffe3'
+    const n = Math.ceil(gap * 29)
+    for (let i = 0; i < n; i++) {
+      const a = opening + ((2 * (i + 0.5)) / n - 1) * gap
+      const r = wallAt(s, a)
+      dot(c, x + r * cos(a), y + r * sin(a), 1.08)
+    }
+  }
+}
+
+function water(c: Brush, s: Origin, t: number) {
+  // Paired blue flecks trace the ambient current. Their motion and number
+  // are independent of both the amber solute and captured material.
+  c.fillStyle = '#67c8f278'
+  for (let i = 0; i < 260; i++) {
+    const y = ((i * 197.7) % 504) - 252 + sin(i + 0.73 * t) * 6
+    const x = ((i * 111.31 + 13 * t + 8 * sin(0.73 * t) + 11 * sin(y * 0.08)) % 788) - 394
+    const r = i % 5 === 0 ? 1.24 : 0.78
+    dot(c, x, y, r)
+    dot(c, x - 3, y + 0.45, 0.62 * r)
+  }
+  for (const g of s.aperture?.groups ?? []) {
+    if (g.inside) continue
+    const x = g.x + s.player.x,
+      y = g.y + s.player.y
+    const r = 14 + 1.4 * sin(t * 3.1)
+    for (const a of [-0.8, Math.PI - 0.8]) {
+      c.beginPath()
+      c.arc(x, y, r, a, a + 1.6)
+      c.lineWidth = 1.4
+      c.strokeStyle = '#c2aaffd2'
+      c.stroke()
+    }
+  }
+}
+
 function vesicle(c: Brush, s: Origin, t: number) {
   const { x, y } = s.player
   const outline = new Path2D()
@@ -215,13 +316,25 @@ function vesicle(c: Brush, s: Origin, t: number) {
     outline.lineTo(x + r * cos(a), y + r * sin(a))
   }
   outline.closePath()
-  c.fillStyle = '#11434bd7'
+  if (s.channel && halfGap(s) > 0) {
+    const a = openingAngle(s)
+    const r = wallAt(s, a)
+    const gradient = c.createLinearGradient(x, y, x + r * cos(a), y + r * sin(a))
+    gradient.addColorStop(0, '#11434bd7')
+    gradient.addColorStop(
+      1,
+      '#11434b' + Math.round(215 - 165 * Math.min(1, halfGap(s))).toString(16),
+    )
+    c.fillStyle = gradient
+  } else c.fillStyle = '#11434bd7'
   c.fill(outline)
-  c.lineWidth = 0.92
-  c.setLineDash([1.4, 4])
-  c.strokeStyle = '#71c7bd92'
-  c.stroke(outline)
-  c.setLineDash([])
+  if (!s.channel) {
+    c.lineWidth = 0.92
+    c.setLineDash([1.4, 4])
+    c.strokeStyle = '#71c7bd92'
+    c.stroke(outline)
+    c.setLineDash([])
+  }
   // Tracers cross the local contour in time with each successful uptake.
   if (s.bonus === 'focus' && s.active && s.intake > 0) {
     const phase = Math.min(1, s.intake / intakeInterval(s))
@@ -238,6 +351,7 @@ function vesicle(c: Brush, s: Origin, t: number) {
     c.fillStyle = i % 3 ? '#60c2bb94' : '#9edbd59c'
     dot(c, x + r * cos(a), y + r * sin(a), 0.47 + 0.51 * sin(a) ** 2)
   }
+  if (s.channel) return bilayer(c, s)
   for (const p of s.motes) {
     if (p.phase !== 'wall') continue
     const a = sectorAngle(p.slot)
@@ -270,9 +384,15 @@ function vesicle(c: Brush, s: Origin, t: number) {
   if (s.held) arc(c, x, y, 87, '#91f2d1', 1.8, Math.min(1, s.held / retention))
 }
 
-function products(c: Brush, s: Origin, t: number) {
+function products(c: Brush, s: Origin, t: number, insideOnly = false) {
   const proto = s.stage === '0B'
-  const bound = s.motes.filter((p) => p.phase === 'bond').sort((a, b) => a.slot - b.slot)
+  const bound = s.motes
+    .filter(
+      (p) =>
+        p.phase === 'bond' &&
+        (!insideOnly || (s.aperture?.groups[Math.floor(p.slot / aggregateSize)].inside ?? true)),
+    )
+    .sort((a, b) => a.slot - b.slot)
   for (let i = 0; i < bound.length; i += aggregateSize) {
     const ring = new Path2D()
     for (let j = i; j < i + aggregateSize; ++j) ring.lineTo(bound[j].x, bound[j].y)
@@ -281,8 +401,8 @@ function products(c: Brush, s: Origin, t: number) {
     c.strokeStyle = proto ? '#afa9e089' : '#c2f4edbc'
     c.stroke(ring)
   }
-  for (const p of s.motes) {
-    if (p.phase === 'free' || p.phase === 'wall') continue
+  for (const p of s.channel || insideOnly ? bound : s.motes) {
+    if (p.phase === 'free' || p.phase === 'wall' || p.phase === 'edge') continue
     if (p.phase === 'bond') {
       c.fillStyle = proto ? '#afa7ffbd' : colors[p.kind] + '74'
       for (let j = 0; j < 10; j++) {
@@ -292,15 +412,25 @@ function products(c: Brush, s: Origin, t: number) {
         c.fillRect(p.x + r * cos(a), p.y + r * sin(a), d, d)
       }
     }
-    c.fillStyle = proto && p.phase === 'bond' ? '#bdb0ef' : colors[p.kind]
-    dot(c, p.x, p.y, p.phase === 'store' ? 3.5 : proto ? 1.66 : 2.99)
+    c.fillStyle = s.channel ? '#cbb2ff' : proto && p.phase === 'bond' ? '#bdb0ef' : colors[p.kind]
+    dot(c, p.x, p.y, s.channel ? 2.08 : p.phase === 'store' ? 3.5 : proto ? 1.66 : 2.99)
   }
+}
+
+export function drawVesicle(c: Brush, s: Origin, t: number) {
+  c.save()
+  c.lineCap = 'round'
+  c.lineJoin = 'round'
+  vesicle(c, s, t)
+  products(c, s, t, true)
+  c.restore()
 }
 
 export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean) {
   c.save()
   c.lineCap = 'round'
   c.lineJoin = 'round'
+  if (s.channel) water(c, s, time)
   attraction(c, s, time)
   freeMotes(c, s, time)
   if (s.stage === '0A') focus(c, s, time)
@@ -310,7 +440,11 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
     const proto = s.stage === '0B'
     const { x, y } = s.player
     const labels: Label[] = []
-    const product = s.motes.find((p) => p.phase === 'bond')
+    const product = s.motes.find(
+      (p) =>
+        p.phase === 'bond' &&
+        (s.aperture?.groups[Math.floor(p.slot / aggregateSize)].inside ?? true),
+    )
     if (product)
       labels.push({
         point: product,
@@ -319,7 +453,7 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
         note: proto ? 'Del medio al interior' : 'Ocho partículas unidas',
       })
     if (proto) {
-      const a = sectorAngle(0)
+      const a = s.channel ? lipidAngle(s, Math.floor(s.lipids / 2)) : sectorAngle(0)
       const r = wallAt(s, a)
       labels.push({
         point: { x: x + r * cos(a), y: y + r * sin(a) },
@@ -328,7 +462,25 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
         note: s.lipids === sectors ? 'Retiene la reserva' : 'En formación',
       })
       const stored = s.motes.find((p) => p.phase === 'store')
-      if (stored)
+      if (s.channel) {
+        const a = openingAngle(s)
+        const r = wallAt(s, a)
+        if (halfGap(s) > 0)
+          labels.push({
+            point: { x: x + r * cos(a), y: y + r * sin(a) },
+            color: '#94d8ff',
+            name: 'Abertura',
+            note: s.pulse ? 'Pulso protector' : 'Paso de agregados',
+          })
+        const lost = s.aperture?.groups.find((g) => !g.inside)
+        if (lost)
+          labels.push({
+            point: { x: x + lost.x, y: y + lost.y },
+            color: '#d0baff',
+            name: 'Agregado libre',
+            note: 'Apunta y mantén E',
+          })
+      } else if (stored)
         labels.push({
           point: stored,
           color: colors.amber,

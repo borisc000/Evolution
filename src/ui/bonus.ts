@@ -7,7 +7,7 @@ const focus = {
   '0A': ['Campo amplio', 'Mantén E o el clic para atraer partículas desde un 25 % más lejos.'],
   '0B': [
     'Captación ágil',
-    'Mantén E o el clic para reducir un 30 % la espera entre dos captaciones.',
+    'Con E o clic tardas un 30 % menos en captar lípidos y en llenar la reserva en agua rica.',
   ],
   '1A': [
     'Crecimiento rápido',

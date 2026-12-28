@@ -1,3 +1,4 @@
+import type { Channel } from './channel.ts'
 import type { Vec } from '../sim/world.ts'
 import type { EarlyInput, EarlyState, OriginId, Readout } from './types.ts'
 
@@ -20,8 +21,19 @@ type Moving = Vec & { vx: number; vy: number }
 export type Mote = Moving & {
   id: number
   kind: 'mint' | 'amber'
-  phase: 'free' | 'loose' | 'bond' | 'wall' | 'store'
+  phase: 'free' | 'loose' | 'bond' | 'wall' | 'store' | 'edge'
   slot: number
+}
+
+// The eight inherited particles keep their identity and share one moving
+// centre per aggregate. Positions are relative to the vesicle, including
+// across a change of origin when the player enters the current.
+type Cluster = Moving & { inside: boolean; grace: number }
+type Aperture = {
+  heading: number
+  groups: Cluster[]
+  growth?: { side: number; fraction: number; from: number }
+  previous: Vec
 }
 
 export type Origin = EarlyState & {
@@ -40,6 +52,8 @@ export type Origin = EarlyState & {
   leak: number
   held: number
   wall: { r: number; v: number }[]
+  aperture?: Aperture
+  channel?: Channel
 }
 
 function clamp(x: number, limit: number) {
@@ -172,14 +186,14 @@ export function loose(s: Origin) {
   return { mint, amber }
 }
 
-function steer(s: Origin, input: EarlyInput) {
+export function steer(s: Origin, input: EarlyInput) {
   const p = s.player
   s.active = input.feed
   if (s.active) s.flow += dt * 0.36
   s.target = input.feed && input.aim ? { x: input.aim.x, y: input.aim.y } : null
   const dx = s.target ? s.target.x - p.x : input.x
   const dy = s.target ? s.target.y - p.y : input.y
-  const speed = s.stage === '0A' ? 157 : 129
+  const speed = s.stage === '0A' ? 157 : s.channel?.membrane ? 54 : 129
   const k = speed / Math.max(hypot(dx, dy), s.target ? 28 : 1)
   p.vx += (dx * k - p.vx) * 7.5 * dt
   p.vy += (dy * k - p.vy) * 7.5 * dt
@@ -219,13 +233,14 @@ function interact(free: Mote[]) {
 }
 
 export function wanted(s: Origin) {
+  if (s.channel) return { mint: s.lipids < sectors, amber: false }
   if (s.stage === '0B') return { mint: s.lipids < sectors, amber: s.nutrients < cargo }
   const counts = loose(s)
   return { mint: counts.mint < partsPerColor, amber: counts.amber < partsPerColor }
 }
 
 function drift(s: Origin) {
-  const free = s.motes.filter((p) => p.phase === 'free')
+  const free = s.motes.filter((p) => p.phase === 'free' && (!s.channel || p.kind === 'mint'))
   interact(free)
   const needs = wanted(s)
   const range = reach(s)
@@ -256,6 +271,23 @@ function drift(s: Origin) {
     if (Math.abs(p.y) > 251) p.vy *= -0.7
     p.x = clamp(p.x, 387)
     p.y = clamp(p.y, 251)
+    // The outer current skirts the active field. The player can sweep a
+    // new patch into range by swimming or sending a pulse, but holding E
+    // over a depleted patch does not keep delivering distant lipids.
+    if (s.channel && s.active && d >= range) {
+      const x = p.x - s.player.x,
+        y = p.y - s.player.y
+      const next = hypot(x, y)
+      if (next < range) {
+        const ux = x / next,
+          uy = y / next
+        const normal = ux * p.vx + uy * p.vy
+        p.vx -= normal * (ux - uy * 0.5)
+        p.vy -= normal * (uy + ux * 0.5)
+        p.x = s.player.x + (range + 0.1) * ux
+        p.y = s.player.y + (range + 0.1) * uy
+      }
+    }
     if (pull && d < best && d < surface + 4) {
       nearest = p
       best = d
@@ -266,6 +298,17 @@ function drift(s: Origin) {
   if (s.stage === '0A') {
     nearest.slot = loose(s)[nearest.kind] * 2 + Number(nearest.kind === 'amber')
     nearest.phase = 'loose'
+  } else if (s.channel) {
+    const gate = s.aperture!
+    const from = Math.atan2(nearest.y - s.player.y, nearest.x - s.player.x)
+    const distanceToTip = (sign: number) => {
+      const a = gate.heading + sign * halfGap(s)
+      const r = wallAt(s, a)
+      return hypot(s.player.x + r * cos(a) - nearest.x, s.player.y + r * sin(a) - nearest.y)
+    }
+    const side = distanceToTip(1) <= distanceToTip(-1) ? 1 : -1
+    gate.growth = { side, fraction: 0, from }
+    nearest.phase = 'edge'
   } else if (nearest.kind === 'mint') {
     nearest.slot = s.lipids++
     nearest.phase = 'wall'
@@ -306,12 +349,195 @@ export function wallAt(s: Origin, angle: number) {
   return a.r + (b.r - a.r) * (u - i)
 }
 
-function envelope(s: Origin) {
+export const sectorWidth = tau / sectors
+const turn = (a: number) => Math.atan2(sin(a), cos(a))
+
+function initAperture(s: Origin): Aperture {
+  const groups = Array.from({ length: aggregates }, () => ({
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    inside: true,
+    grace: 0,
+  }))
+  for (const p of s.motes) {
+    if (p.phase !== 'bond') continue
+    const group = groups[Math.floor(p.slot / aggregateSize)]
+    group.x += (p.x - s.player.x) / aggregateSize
+    group.y += (p.y - s.player.y) / aggregateSize
+  }
+  // From here on slots run consecutively along the occupied arc.
+  s.motes
+    .filter((p) => p.phase === 'wall')
+    .sort((a, b) => sectorAngle(a.slot) - sectorAngle(b.slot))
+    .forEach((p, i) => (p.slot = i))
+  return { heading: 0, groups, previous: originFocus(s) }
+}
+
+export function insideCount(s: Origin) {
+  return s.aperture?.groups.filter((g) => g.inside).length ?? s.bonds
+}
+
+// The same moving arc drives the drawing, containment and microscope.
+export function openingAngle(s: Origin) {
+  const a = s.aperture
+  if (!a) return 0
+  const grown = a.growth ? a.growth.side * a.growth.fraction : 0
+  return turn(a.heading - (grown * sectorWidth) / 2)
+}
+
+export function halfGap(s: Origin) {
+  return Math.max(0, ((sectors - s.lipids - (s.aperture?.growth?.fraction ?? 0)) * sectorWidth) / 2)
+}
+
+export function lipidAngle(s: Origin, slot: number) {
+  if (!s.aperture) return sectorAngle(slot)
+  return s.aperture.heading + ((sectors - s.lipids + 1 + slot * 2) * sectorWidth) / 2
+}
+
+function steerOpening(s: Origin, input: EarlyInput) {
+  const gate = (s.aperture ??= initAperture(s))
+  const x = s.target ? s.target.x - s.player.x : input.x
+  const y = s.target ? s.target.y - s.player.y : input.y
+  if (hypot(x, y) < (s.target ? 3 : 0.01)) return
+  const error = turn(Math.atan2(y, x) - openingAngle(s))
+  gate.heading = turn(gate.heading + clamp(error, 5.6 * dt))
+}
+
+function extendEdge(s: Origin, gate: Aperture) {
+  const growth = gate.growth
+  if (!growth) return
+  const lipid = s.motes.find((p) => p.phase === 'edge')!
+  growth.fraction = Math.min(1, growth.fraction + dt / 0.35)
+  const angle = openingAngle(s) + growth.side * halfGap(s)
+  // The captured lipid slides around the outside to the nearer free end.
+  const a = angle + turn(growth.from - angle) * (1 - growth.fraction) ** 2
+  const r = wallAt(s, a) + 6 * (1 - growth.fraction)
+  lipid.x = s.player.x + r * cos(a)
+  lipid.y = s.player.y + r * sin(a)
+  if (growth.fraction < 1) return
+  gate.heading = openingAngle(s)
+  if (growth.side > 0) {
+    for (const p of s.motes) if (p.phase === 'wall') p.slot++
+    lipid.slot = 0
+  } else lipid.slot = s.lipids
+  lipid.phase = 'wall'
+  s.lipids++
+  delete gate.growth
+}
+
+function moveClusters(s: Origin, gate: Aperture) {
+  const angle = openingAngle(s)
+  const gap = halfGap(s)
+  const dx = s.player.x - gate.previous.x
+  const dy = s.player.y - gate.previous.y
+  let remaining = insideCount(s)
+  for (const g of gate.groups) {
+    if (!g.inside && !gap) continue
+    if (!g.inside) {
+      // Exterior particles stay in the water as the vesicle swims away.
+      g.x -= dx
+      g.y -= dy
+    }
+    g.grace = Math.max(0, g.grace - dt)
+    const d = hypot(g.x, g.y)
+    const bearing = Math.atan2(g.y, g.x)
+    const aimed = s.active && d < reach(s) && Math.abs(turn(bearing - angle)) < Math.PI / 3
+    const tide = 0.73 * s.time
+    let vx = 13 + 6 * cos(tide),
+      vy = 8 * sin(tide)
+    if (g.inside) {
+      // The fluid carries aggregates sideways. The others displace them
+      // without imposing six fixed orbital slots.
+      if (!gap) {
+        vx = 6 * cos(tide) - 0.42 * g.y
+        vy = 6 * sin(tide) + 0.42 * g.x
+      }
+      const pull = g.grace || s.pulse ? 1.6 : 0.24
+      vx -= g.x * pull + 0.11 * s.player.vx
+      vy -= g.y * pull + 0.11 * s.player.vy
+      for (const other of gate.groups) {
+        if (other === g || !other.inside) continue
+        const x = g.x - other.x,
+          y = g.y - other.y
+        const distance = Math.max(0.01, hypot(x, y))
+        const f = (Math.max(0, 28 - distance) * 6) / distance
+        vx += f * x
+        vy += f * y
+      }
+    } else if (aimed && !g.grace) {
+      // Steer around a lip before entering a narrow aperture.
+      const tangent = clamp(turn(angle - bearing) * 210, 110)
+      vx = -112 * cos(bearing) - tangent * sin(bearing)
+      vy = -112 * sin(bearing) + tangent * cos(bearing)
+    }
+    g.vx += (vx - g.vx) * 6 * dt
+    g.vy += (vy - g.vy) * 6 * dt
+    g.x += g.vx * dt
+    g.y += g.vy * dt
+    if (!g.inside) {
+      g.x = clamp(s.player.x + g.x, 388) - s.player.x
+      g.y = clamp(s.player.y + g.y, 252) - s.player.y
+    }
+    const a = Math.atan2(g.y, g.x)
+    const radius = wallAt(s, a)
+    const distance = hypot(g.x, g.y)
+    const clearance = 9
+    const fits = Math.abs(turn(a - angle)) + Math.asin(clearance / radius) < gap
+    const canCross = fits && (g.inside ? remaining > 1 && !s.pulse && !g.grace : aimed && !g.grace)
+    const nowInside = distance < radius
+    if (canCross && nowInside !== g.inside) {
+      g.inside = nowInside
+      remaining += g.inside ? 1 : -1
+      g.grace = g.inside ? 1.55 : 0.38
+    }
+    if (!canCross) {
+      const edge = g.inside ? radius - clearance : radius + clearance
+      if (g.inside ? distance > edge : distance < edge) {
+        g.x = cos(a) * edge
+        g.y = sin(a) * edge
+      }
+    }
+  }
+  gate.previous = originFocus(s)
+}
+
+// Shared with the channel. This does not step the clock, camera or solute.
+export function deformVesicle(s: Origin) {
+  const gate = (s.aperture ??= initAperture(s))
+  deformWall(s)
+  extendEdge(s, gate)
+  moveClusters(s, gate)
+  for (const p of s.motes) {
+    if (p.phase === 'wall') {
+      const a = lipidAngle(s, p.slot)
+      const r = wallAt(s, a)
+      p.x = s.player.x + r * cos(a)
+      p.y = s.player.y + r * sin(a)
+    } else if (p.phase === 'bond') {
+      const i = Math.floor(p.slot / aggregateSize)
+      const g = gate.groups[i]
+      if (!g.inside && s.lipids === sectors) continue
+      const a = (p.slot * tau) / aggregateSize + 0.61 * s.time + i
+      const r = 6 + 1.6 * sin(2 * a + i + s.time) + 0.6 * cos(s.time * 1.7 + p.slot)
+      p.x = s.player.x + g.x + r * cos(a)
+      p.y = s.player.y + g.y + r * sin(a)
+    }
+  }
+}
+
+function deformWall(s: Origin) {
   const nodes = s.wall
   const radius = 55 + s.lipids * 0.69
-  const nearby = s.motes.filter(
-    (p) => p.phase === 'free' && hypot(p.x - s.player.x, p.y - s.player.y) < 123,
-  )
+  const nearby = s.channel?.membrane
+    ? []
+    : s.motes.filter(
+        (p) =>
+          p.phase === 'free' &&
+          (!s.channel || p.kind === 'mint') &&
+          hypot(p.x - s.player.x, p.y - s.player.y) < 123,
+      )
   for (let i = 0; i < nodes.length; ++i) {
     const a = (i * tau) / nodes.length
     const n = nodes[i]
@@ -334,6 +560,10 @@ function envelope(s: Origin) {
     n.v += (62 * pressure + 118 * (neighbors - 2 * n.r) - 11 * n.v) * dt
   }
   for (const n of nodes) n.r += n.v * dt
+}
+
+function envelope(s: Origin) {
+  deformWall(s)
   if (s.lipids === sectors) s.leak = 0
   if (s.lipids < sectors && s.nutrients > 0 && !s.pulse) {
     s.leak += (1 - (0.78 * s.lipids) / sectors) * dt
@@ -389,6 +619,12 @@ export function tickOrigin(s: Origin, input: EarlyInput) {
   if (s.complete) return
   s.time += dt
   steer(s, input)
+  if (s.channel) {
+    steerOpening(s, input)
+    drift(s)
+    deformVesicle(s)
+    return
+  }
   drift(s)
   if (s.stage === '0A') bind(s)
   else envelope(s)

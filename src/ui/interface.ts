@@ -1,3 +1,6 @@
+import { record } from '../campaign/channel.ts'
+import { notebook } from './notebook.ts'
+import { membranePanel } from './channel.ts'
 import {
   isOrigin,
   isPractice,
@@ -31,6 +34,8 @@ export type Page =
   | 'stages'
   | 'new'
   | 'bonus'
+  | 'membrane'
+  | 'notebook'
 import { traits, alternatives } from './variants.ts'
 const paths = {
   microscope:
@@ -67,6 +72,13 @@ function panel(session: Session, page: Page) {
   const returnTrip =
     session.active !== session.campaign ? button('campaign', 'Volver a mi campaña') : ''
   if (page === 'stages') return stagesPanel(session, close)
+  if (page === 'membrane' && game.stage === '0B') return membranePanel(game)
+  if (page === 'notebook' && game.stage === '0B')
+    return notebook(record(game), session.active.previous)
+  if (page === 'notebook' && session.active.notebook) {
+    const { current, previous } = session.active.notebook
+    return notebook(current, previous, true)
+  }
   if (page === 'bonus') return bonusPanel(game)
   if (page === 'help') {
     const research = fieldNotes[id]
@@ -87,8 +99,19 @@ function panel(session: Session, page: Page) {
       </div><div>
       ${
         entry(field ? 'Desplazar' : 'Nadar', 'WASD o flechas') +
-        entry(info.verb, simple ? 'Mantener E' : 'Mantener E o clic') +
-        (simple ? entry('Mover y ' + info.verb.toLowerCase(), 'Mantener clic') : '') +
+        entry(
+          game.stage === '0B' && game.channel?.membrane ? 'Agitar' : info.verb,
+          simple ? 'Mantener E' : 'Mantener E o clic',
+        ) +
+        (simple
+          ? entry(
+              'Mover y ' +
+                (game.stage === '0B' && game.channel?.membrane
+                  ? 'agitar'
+                  : info.verb.toLowerCase()),
+              'Mantener clic',
+            )
+          : '') +
         entry(field ? 'Pulso' : 'Impulso', 'Espacio') +
         entry('Zoom', 'Rueda') +
         entry('Microscopio a media velocidad', 'V') +
@@ -104,6 +127,7 @@ function panel(session: Session, page: Page) {
       <p>${info.goal}</p>${button('return', 'Reanudar', true)}
       ${
         button('stages', 'Etapas del linaje') +
+        (session.active.notebook ? button('book', 'Cuaderno de 0B · N') : '') +
         (id === '1D' ? button('science', 'Mapa y linaje') : '') +
         button('help', 'Cómo jugar') +
         button('reset', 'Reiniciar etapa') +
@@ -227,11 +251,11 @@ export function interfaceLayer(action: (key: string) => void) {
     </button>
     <aside class="lifeline">
       <header id="stageLabel"></header>
-      <h2 id="stageName"></h2>
+      <h2 id="stageName"></h2><div id="kind" hidden></div>
       <div id="generation"><span id="morph">Generalista</span> <span>Gen. <b id="gen">01</b></span></div>
       <div class="metric"><label>Energía disponible</label><div class="meter" role="meter"><i id="energy"></i></div><span id="energyValue"></span></div>
       <div class="metric matter"><label>Biomasa</label><div class="meter" role="meter"><i id="mass"></i></div><span id="massValue"></span></div>
-      <div id="activity">
+      <div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
         <header id="state"></header>
         <div id="note"></div>
         <div id="capture" hidden><i></i></div>
@@ -241,7 +265,7 @@ export function interfaceLayer(action: (key: string) => void) {
         </div>
         <div id="route" hidden></div><div id="rate"></div>
         <button id="bonus" data-act="bonus" hidden></button>
-        <button id="advance" data-act="advance" hidden></button>
+        <button id="book" data-act="book" hidden>Cuaderno de campo <kbd>N</kbd></button><button id="advance" data-act="advance" hidden></button>
       </div>
       <footer>
         <button data-act="campaign" id="back" hidden>Volver a mi campaña</button>
@@ -337,7 +361,8 @@ export function interfaceLayer(action: (key: string) => void) {
     const n = Math.max(0, Math.min(max, Math.floor(value + 1e-7)))
     const label = metrics[el === energy ? 0 : 1]
     put(label, name)
-    const text = max === 100 ? String(n) : n + ' / ' + max
+    const text =
+      max === 100 ? String(n) + (hud.classList.contains('crossing') ? ' %' : '') : n + ' / ' + max
     if (p.getAttribute('aria-label') !== name) p.setAttribute('aria-label', name)
     if (p.getAttribute('aria-valuemax') !== String(max))
       p.setAttribute('aria-valuemax', String(max))
@@ -352,6 +377,12 @@ export function interfaceLayer(action: (key: string) => void) {
     const field = id === '0A' || id === '0B'
     const details = guide[id]
     hud.dataset.stage = id
+    const ch = game.stage === '0B' ? game.channel : undefined
+    hud.classList.toggle('crossing', !!ch?.membrane)
+    byId('book').hidden = true
+    byId('kind').hidden = byId('exchange').hidden = !ch?.membrane
+    if (ch?.membrane)
+      put(byId('kind'), ch.membrane === 'rapid' ? 'Intercambio rápido' : 'Retención')
     stageLabel.textContent =
       (isPractice(session)
         ? 'Práctica'
@@ -364,11 +395,13 @@ export function interfaceLayer(action: (key: string) => void) {
     generationRow.hidden = !late
     byId('back').hidden = session.active === session.campaign
     byId('moveVerb').textContent = id === '0A' ? 'Mover campo' : id === '0B' ? 'Mover' : 'Nadar'
-    byId('feedVerb').textContent = details.verb
+    byId('feedVerb').textContent = ch?.membrane ? 'Agitar' : details.verb
     byId('pulseVerb').textContent = field ? 'Pulso' : 'Impulso'
-    feeding.title = late
-      ? 'Mantén E o el clic junto a una presa azul'
-      : 'Mantén E o el clic para ' + details.verb.toLowerCase()
+    feeding.title = ch?.membrane
+      ? 'Mantén E o el clic para acelerar el intercambio'
+      : late
+        ? 'Mantén E o el clic junto a una presa azul'
+        : 'Mantén E o el clic para ' + details.verb.toLowerCase()
     location.title = late ? 'Mapa y linaje · Tab' : 'Etapas del linaje · Tab'
     if (!late) region.textContent = 'Etapas del linaje'
     track.forEach((node) => {
@@ -399,6 +432,16 @@ export function interfaceLayer(action: (key: string) => void) {
       second = info.meters[1]
     meter(energy, first.name, first.value, first.max)
     meter(mass, second.name, second.value, second.max)
+    if (game.stage === '0B' && game.channel?.membrane) {
+      const ch = game.channel
+      const flux = byId('flux')
+      const atRest = Math.abs(ch.net) < 0.0005
+      const direction = atRest ? 'even' : ch.net > 0 ? 'in' : 'out'
+      const value = Math.abs(ch.net).toFixed(3).replace('.', ',')
+      if (flux.dataset.direction !== direction) flux.dataset.direction = direction
+      put(flux, atRest ? '≈ 0 u/s' : (ch.net > 0 ? 'Entra ' : 'Sale ') + value + ' u/s')
+      byId('book').hidden = !game.complete
+    }
     const select = game.stage === '1B' && !game.route
     const entry = guide[game.stage]
     put(state, game.complete ? entry.result : info.status)

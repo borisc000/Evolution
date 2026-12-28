@@ -2,6 +2,8 @@ import '@fontsource-variable/manrope'
 import './style.css'
 import './ui/campaign.css'
 import './ui/bonus.css'
+import './ui/channel.css'
+import './ui/notebook.css'
 import { bonusHolder, bonusOpen, offerBonus, deferBonus, chooseBonus } from './campaign/bonus.ts'
 import { bonusName } from './ui/bonus.ts'
 import {
@@ -22,6 +24,9 @@ import {
   metabolism,
   newJourney,
   nextStage,
+  needsMembrane,
+  selectMembrane,
+  retryComparison,
   restartStage,
   restoreJourney,
   restoreLegacy,
@@ -46,6 +51,7 @@ function read(key: string) {
 }
 
 function cueStep(game: Early) {
+  if (game.stage === '0B' && game.channel?.membrane) return game.channel.leg
   if (isOrigin(game)) return game.stage === '0A' ? game.bonds : game.lipids + game.nutrients
   return game.stage === '1C' ? game.food.length : Math.floor(game.biomass / 10)
 }
@@ -104,7 +110,9 @@ function start() {
     ui.describe(session)
     const awaiting =
       run !== session.legacy && bonusOpen(game) && bonusHolder(game).bonus === 'ready'
-    show(awaiting ? 'bonus' : game.stage === '1D' ? game.world.phase : 'playing')
+    if (needsMembrane(game)) show('membrane')
+    else if (game.stage === '0B' && game.complete && game.channel?.membrane) show('notebook')
+    else show(awaiting ? 'bonus' : game.stage === '1D' ? game.world.phase : 'playing')
     save()
     if (checkpoint > 0 && view === 'playing' && (game.stage === '1D' || !game.complete))
       ui.say('Partida recuperada · Muévete para continuar', 3300)
@@ -126,6 +134,41 @@ function start() {
       game = run.game
     if (key === 'sound') {
       ui.sound(audio.toggle())
+      return
+    }
+    if (view === 'membrane') {
+      if ((key === 'rapid' || key === 'retentive') && selectMembrane(run, key)) {
+        enter(run)
+        ui.say('Mantén E dentro de la nube ámbar', 3200)
+        audio.play('split')
+      }
+      return
+    }
+    if (key === 'book' && run.notebook && (view === 'playing' || view === 'pause')) {
+      previous = view
+      show('notebook')
+      return
+    }
+    if (view === 'notebook' && run.notebook) {
+      if (key === 'return' || key === 'book') show(previous)
+      return
+    }
+    if (
+      key === 'book' &&
+      view === 'playing' &&
+      game.stage === '0B' &&
+      game.complete &&
+      game.channel?.membrane
+    ) {
+      show('notebook')
+      return
+    }
+    if (view === 'notebook' && key !== 'advance') {
+      if (key === 'return' || key === 'book') show('playing')
+      if (key === 'compare' && retryComparison(run)) {
+        enter(run)
+        ui.say('Misma corriente, otra membrana · Mantén E para empezar', 3400)
+      }
       return
     }
     if (view === 'bonus') {
@@ -151,10 +194,20 @@ function start() {
       ui.observe(observing)
       return
     }
-    if (key === 'advance' && view === 'playing') {
+    if (key === 'advance' && (view === 'playing' || view === 'notebook')) {
       if (nextStage(run)) {
         audio.play('split')
         enter(run)
+        if (game.stage === '0B' && game.channel?.membrane)
+          ui.say(
+            'Heredaste un ' +
+              Number((game.channel.inside * 100).toFixed(1))
+                .toString()
+                .replace('.', ',') +
+              ' %' +
+              ' de reserva para crecer',
+            3600,
+          )
       }
       return
     }
@@ -258,8 +311,12 @@ function start() {
     }
     if (view !== 'playing' && code === 'Tab' && view !== 'science' && view !== 'stages') {
       e.preventDefault()
-      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('#modal button'))
-      const at = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '#modal button, #modal input[type="radio"]:checked, #modal a[href]',
+        ),
+      )
+      const at = buttons.indexOf(document.activeElement as HTMLElement)
       buttons[
         (at + (e.shiftKey ? (at < 0 ? 0 : -1) : 1) + buttons.length) % buttons.length
       ]?.focus()
@@ -274,6 +331,10 @@ function start() {
     }
     if (code === 'Tab' || code === 'KeyG') {
       action(code === 'KeyG' || view === 'stages' ? 'stages' : 'science')
+      return
+    }
+    if (code === 'KeyN') {
+      action('book')
       return
     }
     if (code === 'KeyR') {
@@ -294,13 +355,21 @@ function start() {
     }
     if (view !== 'playing') {
       const digit = Number(e.key)
-      if (view === 'bonus' && (digit === 1 || digit === 2))
+      if (view === 'membrane' && (digit === 1 || digit === 2))
+        action(digit === 1 ? 'rapid' : 'retentive')
+      else if (view === 'bonus' && (digit === 1 || digit === 2))
         action(digit === 1 ? 'focus' : 'mobility')
       else if (view === 'trait' && game.stage === '1D' && digit >= 1 && digit <= 3)
         action(alternatives(game.world.player.trait)[digit - 1])
       else if (view === 'daughter' && (digit === 1 || digit === 2)) action(String(digit - 1))
       else if (code === 'Enter' && document.activeElement === document.body)
-        action(view === 'lost' ? 'restart' : 'return')
+        action(
+          view === 'lost'
+            ? 'restart'
+            : view === 'notebook' && !session.active.notebook
+              ? 'advance'
+              : 'return',
+        )
       return
     }
     if (game.stage !== '1D' && game.complete) {
@@ -425,8 +494,19 @@ function start() {
           started = false
           clear()
           audio.play('won')
-          save()
-        } else if (prior !== current) audio.play('food')
+          if (game.stage === '0B' && game.channel?.membrane) show('notebook')
+          else save()
+        } else if (needsMembrane(game)) {
+          started = false
+          audio.play('split')
+          show('membrane')
+        } else if (prior !== current) {
+          if (game.stage === '0B' && game.channel?.membrane) {
+            ui.say('Destino alcanzado · Recarga en la nueva nube')
+            save()
+          }
+          audio.play('food')
+        }
       }
       if (view === 'playing' && run !== session.legacy && offerBonus(game, input)) {
         ui.say('')
@@ -450,7 +530,9 @@ function start() {
     ui.animate(now)
     requestAnimationFrame(frame)
   }
-  enter(campaign)
+  const practice = new URLSearchParams(location.search).get('practice')
+  const chapter = stages.find((id) => id === practice)
+  enter(chapter ? newJourney(43, chapter, metabolism(campaign.game)) : campaign)
   ui.sound(audio.enabled())
   requestAnimationFrame(frame)
 }
