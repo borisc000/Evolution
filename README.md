@@ -2,6 +2,12 @@
 
 Aventura de supervivencia y evolución para navegador de escritorio, hecha con Three.js, TypeScript y Vite. Guía a una célula por el bosque de algas, la laguna cálida y la fosa mineral. Cada zona tiene distinta abundancia de presas y nutrientes.
 
+**[Descargar Evolution 0.1.0 para jugar sin instalación](https://github.com/borisc000/Evolution/raw/refs/heads/main/demo/Evolution.html)** · [Ver la selección de rasgos](docs/capturas/rasgos.png)
+
+Guarda `Evolution.html` y ábrelo en un navegador de escritorio compatible con WebGL 2. El juego incluye sus recursos en ese archivo y funciona sin conexión.
+
+![Partida en la laguna cálida con una presa dorada y un cazador](docs/capturas/evolution.png)
+
 ## La primera partida
 
 Empiezas en la laguna frente a una presa dorada. Mantén **E** hasta completar la captura. Los puntos pequeños se absorben al tocarlos. Para evitar una embestida, cruza la línea roja de lado con un impulso. La partida espera el primer movimiento, impulso o intento de captura.
@@ -35,6 +41,16 @@ npm run dev
 | `npm run build` | Comprueba tipos y genera un sitio estático en `dist/` |
 | `npm run preview` | Sirve el último build localmente |
 | `npm run portable` | Genera `portable/index.html`, un único archivo para abrir sin servidor |
+
+La copia de [`demo/Evolution.html`](demo/Evolution.html) corresponde a la versión 0.1.0. Para actualizarla en una nueva versión, ejecuta `npm run portable` y copia `portable/index.html` a `demo/Evolution.html`.
+
+## Investigación y diseño
+
+Los documentos recogen las referencias y las ideas de campaña. Algunas mecánicas se plantean para versiones futuras.
+
+- [Investigación de la etapa celular y demos de referencia](docs/Evolution-etapa-celular.pdf)
+- [Propuesta de juego, etapas e hitos](docs/Evolution-propuesta-de-juego.pdf)
+- [Boceto inicial](docs/conceptos/boceto.png) · [Concepto de la célula](docs/conceptos/etapa-unicelular.png) · [Concepto del selector de rasgos](docs/conceptos/selector-de-rasgos.png)
 
 ## Extender la campaña
 
