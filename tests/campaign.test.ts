@@ -13,6 +13,7 @@ import {
   type Early,
   type Session,
 } from '../src/campaign/index.ts'
+import { bonusHolder, chooseBonus, deferBonus, offerBonus } from '../src/campaign/bonus.ts'
 import { wanted } from '../src/campaign/origin.ts'
 import type { EarlyInput } from '../src/campaign/types.ts'
 import {
@@ -104,6 +105,76 @@ for (const choice of [1, 2] as const) {
     assert.equal(restoreJourney(JSON.stringify(run))!.game.stage, '1D')
   })
 }
+
+for (const reward of ['focus', 'mobility'] as const) {
+  test('one ' + reward + ' per stage, with deferral, reload and no carryover', () => {
+    let run = newJourney()
+    for (const stage of stages.slice(0, -1)) {
+      const game = run.game
+      assert.equal(game.stage, stage)
+      if (game.stage === '1D') throw Error('unexpected world')
+      assert.equal(game.bonus, undefined)
+      assert.ok(!chooseBonus(game, reward))
+      assert.ok(!offerBonus(game, { ...idle, feed: true }))
+      let count = 0
+      for (let frame = 0; frame < 700 && !game.complete; frame++) {
+        const input = navigate(game, frame, reward === 'focus' ? 1 : 2)
+        stepEarly(run, input, 0.1)
+        assert.ok(!offerBonus(game, idle))
+        if (!offerBonus(game, input)) continue
+        count++
+        assert.equal(bonusHolder(restoreJourney(JSON.stringify(run))!.game).bonus, 'ready')
+        deferBonus(game)
+        const saved = restoreJourney(JSON.stringify(run))!
+        assert.equal(bonusHolder(saved.game).bonus, 'later')
+        assert.ok(!offerBonus(saved.game, input))
+        assert.ok(chooseBonus(game, reward))
+        assert.ok(!chooseBonus(game, reward === 'focus' ? 'mobility' : 'focus'))
+        assert.equal(bonusHolder(restoreJourney(JSON.stringify(run))!.game).bonus, reward)
+        restartStage(saved)
+        assert.equal(bonusHolder(saved.game).bonus, undefined)
+      }
+      assert.ok(game.complete)
+      assert.equal(count, 1)
+      assert.equal(game.bonus, undefined)
+      assert.ok(nextStage(run))
+      run = restoreJourney(JSON.stringify(run))!
+    }
+    assert.equal(run.game.stage, '1D')
+    assert.equal(run.game.world.metabolism, reward === 'focus' ? 'light' : 'mineral')
+    assert.equal(run.game.world.bonus, undefined)
+  })
+}
+
+test('1D unlocks for hunting or grazing and keeps the choice only up to adhesion', () => {
+  for (const grazing of [true, false]) {
+    const run = newJourney(43, '1D', 'mineral')
+    const game = run.game
+    assert.equal(game.stage, '1D')
+    const w = game.world,
+      input = { ...idle, feed: true }
+    w.meals = 1
+    w.player.biomass = 39
+    assert.equal(offerBonus(game, input), false)
+    if (grazing) w.player.biomass++
+    else w.meals++
+    assert.equal(offerBonus(game, input), true)
+    w.player.cooldown = 2
+    assert.ok(chooseBonus(game, 'mobility'))
+    assert.equal(w.player.cooldown, 1.4)
+    assert.ok(!chooseBonus(game, 'focus'))
+    for (let i = 0; i < 2; i++) {
+      w.player.biomass = 100
+      step(w, idle, FIXED_DT)
+      chooseTrait(w, 'speed')
+      chooseDaughter(w, 1)
+      assert.equal(w.bonus, i === 0 ? 'mobility' : undefined)
+    }
+    assert.equal(w.adhesion, true)
+    assert.equal(w.metabolism, 'mineral')
+    assert.ok(!offerBonus(game, input))
+  }
+})
 
 test('the two metabolic benefits are specific to their 1D habitats', () => {
   function sample(x: number, route?: 'mineral' | 'light', food = false) {

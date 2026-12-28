@@ -112,7 +112,10 @@ export function stepEarly(run: Journey, input: EarlyInput, dt: number): boolean 
     else tickMicrobe(game, commands)
     sampled = true
   }
-  if (game.complete) run.remainder = 0
+  if (game.complete) {
+    run.remainder = 0
+    delete game.bonus
+  }
   return sampled
 }
 

@@ -51,6 +51,7 @@ export function chooseDaughter(w: World, index: 0 | 1): void {
   w.divisions++
   if (w.divisions >= 2 && !w.adhesion) {
     w.adhesion = true
+    delete w.bonus
     w.phase = 'won'
     emit(w, 'won', w.player)
   } else {

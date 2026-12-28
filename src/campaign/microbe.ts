@@ -174,6 +174,11 @@ export function microbeFocus(s: Microbe): Vec {
   return s.player
 }
 
+function activeRate(s: Microbe): number {
+  if (s.bonus !== 'focus' || !s.active) return 1
+  return s.stage === '1A' ? 1.3 : 1.25
+}
+
 function swim(s: Microbe, input: EarlyInput) {
   const p = s.player
   let dx = input.x
@@ -194,7 +199,7 @@ function swim(s: Microbe, input: EarlyInput) {
   s.cooldown = Math.max(0, s.cooldown - DT)
   s.pulse = Math.max(0, s.pulse - DT * 2.7)
   if (input.dash && !s.cooldown && s.energy >= 5) {
-    s.cooldown = s.route === 'mineral' ? 1.45 : 2
+    s.cooldown = (s.route === 'mineral' ? 1.45 : 2) * (s.bonus === 'mobility' ? 0.7 : 1)
     s.pulse = 1
     s.energy -= 5
     p.vx += 510 * Math.cos(angle)
@@ -242,7 +247,7 @@ function gather(s: Microbe, input: EarlyInput) {
   }
   s.target = selected?.id ?? null
   if (!selected) return
-  const rate = prokaryote ? (input.feed ? 0.9 : 0.29) : 1 / 3.6
+  const rate = prokaryote ? (input.feed ? 0.9 : 0.29) : activeRate(s) / 3.6
   // Take the final, nearly invisible grains in the last bite so that a
   // partially cleared precursor can never become an invisible objective.
   const uptake = selected.remaining <= rate * DT + 0.025 ? selected.remaining : rate * DT
@@ -264,7 +269,7 @@ function divide(s: Microbe, input: EarlyInput) {
     gather(s, input)
     // Membrane transport fills a substrate reserve. Conversion to new cell
     // material continues even while the player is between food clouds.
-    const used = Math.min(s.reserve, DT * 0.47)
+    const used = Math.min(s.reserve, DT * 0.47 * activeRate(s))
     s.reserve -= used
     s.energy = Math.min(100, s.energy + used * 6)
     s.biomass = Math.min(100, s.biomass + used * 7.5)
@@ -309,8 +314,14 @@ function specialize(s: Microbe, input: EarlyInput) {
 
   s.target = chosen?.id ?? null
   if (!chosen || (!light && chosen.level < 0.34)) return
-  const rate = light ? chosen.level * (input.feed ? 0.22 : 0.07) : input.feed ? 0.32 : 0
-  const gain = Math.min(1 - chosen.progress, rate * DT)
+  // A patch can sustain a resting cell. Only deliberate harvesting
+  // spends the patch and advances specialization on either pathway.
+  if (!input.feed) {
+    if (light) s.energy = Math.min(100, s.energy + chosen.level * 0.07 * DT * 14)
+    return
+  }
+  const rate = light ? chosen.level * 0.22 : 0.32
+  const gain = Math.min(1 - chosen.progress, rate * DT * activeRate(s))
   chosen.progress += gain
   s.energy = Math.min(100, s.energy + gain * 14)
   s.biomass = Math.min(100, s.biomass + (gain * 100) / CHARGES)
@@ -336,7 +347,7 @@ function symbiosis(s: Microbe, input: EarlyInput) {
   const attached = s.bond >= 0.75
   const contact = d < p.r + b.r + 43
   if (attached || (contact && input.feed)) {
-    s.bond = clamp(s.bond + DT / 10)
+    s.bond = clamp(s.bond + (DT / 10) * activeRate(s))
     const inside = clamp((s.bond - 0.75) * 4)
     const radius = 71 - 50 * inside
     const a = p.angle + 0.65

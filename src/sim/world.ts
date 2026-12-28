@@ -63,7 +63,9 @@ export type EventType =
   | 'inherit'
   | 'won'
   | 'lost'
+export type StageBonus = 'ready' | 'later' | 'focus' | 'mobility'
 export interface World {
+  bonus?: StageBonus
   // The 1B metabolic pathway belongs to this lineage, including its descendants.
   metabolism?: 'light' | 'mineral'
   time: number

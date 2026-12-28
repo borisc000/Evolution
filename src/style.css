@@ -302,7 +302,7 @@ section > button[data-act='return']:not(.row):hover,
   text-shadow: 0 0 4px #001820;
 }
 #hud.observing ~ #message {
-  top: 5vh;
+  top: calc(var(--inset) + 2.6em);
   bottom: auto;
 }
 #message.shown {

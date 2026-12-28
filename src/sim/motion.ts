@@ -58,6 +58,10 @@ export function reach(c: Cell): number {
   return c.r + (c.trait === 'filter' ? 116 : 72)
 }
 
+function activeBonus(w: World, c: Cell) {
+  return c === w.player && !w.adhesion ? w.bonus : undefined
+}
+
 // A held button binds to one prey. Crossing another prey never steals partial progress.
 function capture(w: World, c: Cell, aim: Vec | null): void {
   let i = c.target === null ? -1 : w.prey.findIndex((p) => p.id === c.target)
@@ -89,7 +93,8 @@ function capture(w: World, c: Cell, aim: Vec | null): void {
     return
   }
   steer(c, heading(c, p), 8)
-  c.feeding = Math.min(1, c.feeding + DT / FEED_TIME)
+  const duration = FEED_TIME * (activeBonus(w, c) === 'focus' ? 0.75 : 1)
+  c.feeding = Math.min(1, c.feeding + DT / duration)
   // Accelerate into the membrane along a slight spiral. Retain this velocity
   // on release, so an aborted capture doesn't instantly reverse the prey.
   const dx = c.x + Math.cos(c.angle) * 46 - p.x
@@ -122,7 +127,7 @@ export function swim(w: World, c: Cell, input: Input): void {
       : c.angle
   if (input.dash && c.cooldown === 0 && c.energy > 4) {
     c.dash = 0.22
-    c.cooldown = DASH_COOLDOWN
+    c.cooldown = DASH_COOLDOWN * (activeBonus(w, c) === 'mobility' ? 0.7 : 1)
     c.energy -= 4
     // The impulse responds to input immediately. The body turns into the wake.
     c.vx = Math.cos(direction) * 830

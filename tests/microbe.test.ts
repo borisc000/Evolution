@@ -112,7 +112,12 @@ test('1B waits for one choice and has different challenges with renewable resour
   const a = { ...lights.fields[0] }
   frames(lights, 100, idle)
   assert.ok(distance(lights.fields[0], a) > 50)
-  assert.ok(lights.biomass > 0)
+  assert.ok(lights.energy > 58)
+  assert.equal(lights.biomass, 0)
+  frames(lights, 60 * 240, idle)
+  assert.equal(lights.biomass, 0)
+  assert.ok(lights.fields.every((f) => f.progress === 0 && f.cooldown === 0))
+  assert.equal(lights.complete, false)
 })
 
 test('1C keeps the chosen metabolic advantage on both sides of a JSON save', () => {

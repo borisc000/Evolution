@@ -3,7 +3,8 @@ import { annotateMicrobe, type Label } from './microbeLabels.ts'
 import {
   aggregates,
   aggregateSize,
-  pulseDuration,
+  intakeInterval,
+  pulseSpan,
   reach,
   retention,
   sectorAngle,
@@ -139,16 +140,32 @@ function attraction(c: Brush, s: Origin, t: number) {
   const { x, y } = s.player
   const r = reach(s)
   const active = s.active
+  const focused = s.stage === '0A' && s.bonus === 'focus' && active
+  const extended = s.bonus === 'mobility' && s.pulse > 0
   if (s.stage === '0A' || active || s.pulse) {
-    c.fillStyle = active ? '#71dec49d' : '#82dac849'
-    for (let i = 0; i < 94; ++i) {
-      const a = (tau * i) / 94 + t * 0.07
+    const count = focused ? 118 : 94
+    c.fillStyle = focused
+      ? '#85f6d5d4'
+      : extended
+        ? '#91cfffbc'
+        : active
+          ? '#71dec49d'
+          : '#82dac849'
+    for (let i = 0; i < count; ++i) {
+      const a = (tau * i) / count + t * 0.07
       dot(c, x + r * cos(a), y + r * sin(a), i % 2 ? 0.67 : 1.05)
     }
   }
   if (s.pulse) {
-    const phase = s.pulse / pulseDuration
-    arc(c, x, y, (1 - phase) * r, '#b1f9dc98', 1.4 * phase)
+    const phase = Math.min(1, s.pulse / pulseSpan(s))
+    const front = (1 - phase) * r
+    if (extended) {
+      c.save()
+      c.globalAlpha *= Math.min(1, phase * 4)
+      arc(c, x, y, front, '#a5ddffb8', 1.15)
+      if (front > 6) arc(c, x, y, front - 6, '#a5ddff65', 0.85)
+      c.restore()
+    } else arc(c, x, y, front, '#b1f9dc98', 1.4 * phase)
   }
   if (s.target) {
     arc(c, s.target.x, s.target.y, 6.5, '#ddfff1a0', 1)
@@ -205,6 +222,16 @@ function vesicle(c: Brush, s: Origin, t: number) {
   c.strokeStyle = '#71c7bd92'
   c.stroke(outline)
   c.setLineDash([])
+  // Tracers cross the local contour in time with each successful uptake.
+  if (s.bonus === 'focus' && s.active && s.intake > 0) {
+    const phase = Math.min(1, s.intake / intakeInterval(s))
+    c.fillStyle = '#a3ffdfd4'
+    for (let i = 0; i < s.wall.length; i += 3) {
+      const a = (i * tau) / s.wall.length
+      const r = s.wall[i].r + 23 * phase - 10
+      dot(c, x + r * cos(a), y + r * sin(a), 1.45 * sin(PI * phase))
+    }
+  }
   for (let i = 0; i < 270; ++i) {
     const a = i * 2.4 + t * (0.31 * cos(i * 1.23))
     const r = (0.16 + 0.76 * Math.sqrt((i % 61) / 61)) * wallAt(s, a)

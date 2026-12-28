@@ -147,7 +147,17 @@ export function originFocus(s: Origin): Vec {
 
 export function reach(s: Origin) {
   const proto = s.stage === '0B'
-  return (proto ? 130 : 118) + (proto ? 42 : 73) * Math.min(1, s.pulse * 4)
+  const range = (proto ? 130 : 118) + (proto ? 42 : 73) * Math.min(1, s.pulse * 4)
+  return !proto && s.active && s.bonus === 'focus' ? range * 1.25 : range
+}
+
+export function pulseSpan(s: Origin) {
+  return s.bonus === 'mobility' ? 2 * pulseDuration : pulseDuration
+}
+
+export function intakeInterval(s: Origin) {
+  if (s.stage === '0A') return 0.45
+  return s.bonus === 'focus' ? 1.05 * 0.7 : 1.05
 }
 
 export function loose(s: Origin) {
@@ -175,11 +185,12 @@ function steer(s: Origin, input: EarlyInput) {
   p.vy += (dy * k - p.vy) * 7.5 * dt
   p.x = clamp(p.x + p.vx * dt, s.stage === '0A' ? 341 : 317)
   p.y = clamp(p.y + p.vy * dt, s.stage === '0A' ? 207 : 183)
-  s.pulse = Math.max(0, s.pulse - dt)
+  // Remove floating-point residue on the last tick of a 2.8 s pulse.
+  s.pulse = s.pulse <= dt + 1e-10 ? 0 : s.pulse - dt
   s.cooldown = Math.max(0, s.cooldown - dt)
   s.intake = Math.max(0, s.intake - dt)
   if (input.dash && !s.cooldown) {
-    s.pulse = pulseDuration
+    s.pulse = pulseSpan(s)
     s.cooldown = pulseCooldown
   }
 }
@@ -251,7 +262,7 @@ function drift(s: Origin) {
     }
   }
   if (!nearest || s.intake > 0) return
-  s.intake = s.stage === '0A' ? 0.45 : 1.05
+  s.intake = intakeInterval(s)
   if (s.stage === '0A') {
     nearest.slot = loose(s)[nearest.kind] * 2 + Number(nearest.kind === 'amber')
     nearest.phase = 'loose'
@@ -318,7 +329,8 @@ function envelope(s: Origin) {
       if (d2 < 34 ** 2) density += (1 - d2 / 34 ** 2) ** 2
     }
     const reaction = clamp(7 * density * (1 - density / 3), 6)
-    const pressure = radius + wave + drag + reaction - 4 * s.pulse - n.r
+    // A longer pulse keeps the seal in place without squeezing it harder.
+    const pressure = radius + wave + drag + reaction - 4 * Math.min(s.pulse, pulseDuration) - n.r
     n.v += (62 * pressure + 118 * (neighbors - 2 * n.r) - 11 * n.v) * dt
   }
   for (const n of nodes) n.r += n.v * dt

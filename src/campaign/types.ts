@@ -1,4 +1,4 @@
-import type { Input } from '../sim/world.ts'
+import type { Input, StageBonus } from '../sim/world.ts'
 
 export type OriginId = '0A' | '0B'
 export type MicrobeId = '1A' | '1B' | '1C'
@@ -7,6 +7,7 @@ export type StageId = EarlyId | '1D'
 export type Route = 'light' | 'mineral'
 export type EarlyInput = Input & { choice?: 1 | 2 }
 export interface EarlyState {
+  bonus?: StageBonus
   stage: EarlyId
   time: number
   complete: boolean

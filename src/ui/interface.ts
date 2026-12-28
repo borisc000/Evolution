@@ -8,6 +8,8 @@ import {
   type Session,
 } from '../campaign/index.ts'
 import { guide, routeName, routeNote, stagesPanel } from './guide.ts'
+import { bonusPanel, updateBonus } from './bonus.ts'
+import { fieldNotes } from './fieldNotes.ts'
 import { drawCell } from '../art/cell.ts'
 import {
   reach,
@@ -20,7 +22,15 @@ import {
   type Vec,
 } from '../sim/index.ts'
 
-export type Page = World['phase'] | 'pause' | 'help' | 'science' | 'confirm' | 'stages' | 'new'
+export type Page =
+  | World['phase']
+  | 'pause'
+  | 'help'
+  | 'science'
+  | 'confirm'
+  | 'stages'
+  | 'new'
+  | 'bonus'
 import { traits, alternatives } from './variants.ts'
 const paths = {
   microscope:
@@ -57,7 +67,9 @@ function panel(session: Session, page: Page) {
   const returnTrip =
     session.active !== session.campaign ? button('campaign', 'Volver a mi campaña') : ''
   if (page === 'stages') return stagesPanel(session, close)
+  if (page === 'bonus') return bonusPanel(game)
   if (page === 'help') {
+    const research = fieldNotes[id]
     const simple = game.stage !== '1D'
     const field = id === '0A' || id === '0B'
     const extra =
@@ -69,7 +81,10 @@ function panel(session: Session, page: Page) {
             ? 'La elección afecta a tu linaje hasta la etapa 1D.'
             : ''
     return `<section class="manual">${close}${title('Etapa ' + id + ' · Guía de campo', info.name)}
+      <div class="manual-columns"><div>
       <p>${info.detail} ${extra}</p>${metabolic}
+      <div class="discovery"><div><strong>${research.title}</strong>${research.fact}</div><div><strong>En el juego</strong>${research.model}</div></div>
+      </div><div>
       ${
         entry(field ? 'Desplazar' : 'Nadar', 'WASD o flechas') +
         entry(info.verb, simple ? 'Mantener E' : 'Mantener E o clic') +
@@ -79,9 +94,10 @@ function panel(session: Session, page: Page) {
         entry('Microscopio a media velocidad', 'V') +
         (simple ? '' : entry('Mapa y linaje', 'Tab')) +
         entry('Etapas', simple ? 'Tab o G' : 'G') +
+        (session.active === session.legacy ? '' : entry('Ventaja de etapa', 'R')) +
         entry('Pausa', 'Esc')
       }
-      ${button('return', 'Entendido', true)}</section>`
+      </div></div>${button('return', 'Entendido', true)}</section>`
   }
   if (page === 'pause')
     return `<section>${close}${title(info.name + ' · ' + id, 'En pausa')}
@@ -149,7 +165,7 @@ function panel(session: Session, page: Page) {
         <p>Tu linaje desarrolló la adhesión. Acércate a una célula de tu familia para compartir energía cuando vuestras reservas sean distintas.</p>
         <p>${summary}</p>${button('return', 'Seguir explorando', true) + button('stages', 'Ver etapas') + returnTrip}</section>`
     case 'lost':
-      return `<section>${title('Fin de la expedición', 'Linaje extinto')}
+      return `<section>${title('Etapa 1D · Protista complejo', 'Linaje extinto')}
       <p>Se agotó la energía de tu última célula. Sigue las corrientes doradas para recuperar tus reservas y evita el ataque de los cazadores.</p>
       <p>${summary}</p>${button('restart', 'Reintentar 1D', true) + returnTrip}</section>`
     default:
@@ -224,6 +240,7 @@ export function interfaceLayer(action: (key: string) => void) {
           <button data-act="mineral"><kbd>2</kbd><span>Minerales<small>Recarga antes el impulso</small></span></button>
         </div>
         <div id="route" hidden></div><div id="rate"></div>
+        <button id="bonus" data-act="bonus" hidden></button>
         <button id="advance" data-act="advance" hidden></button>
       </div>
       <footer>
@@ -243,6 +260,7 @@ export function interfaceLayer(action: (key: string) => void) {
   const put = (el: Element, value: string) => {
     if (el.textContent !== value) el.textContent = value
   }
+  const bonus = byId('bonus') as HTMLButtonElement
   const stageLabel = byId('stageLabel'),
     stageName = byId('stageName'),
     generationRow = byId('generation')
@@ -399,7 +417,9 @@ export function interfaceLayer(action: (key: string) => void) {
     hud.classList.toggle('achieved', game.complete)
     capture.parentElement!.hidden = game.complete || select
     capture.style.transform = 'scaleX(' + Math.max(0, Math.min(1, info.progress)) + ')'
-    const cooldown = isOrigin(game) ? 4 : game.route === 'mineral' ? 1.45 : 2
+    const cooldown = isOrigin(game)
+      ? 4
+      : (game.route === 'mineral' ? 1.45 : 2) * (game.bonus === 'mobility' ? 0.7 : 1)
     boost.style.setProperty('--charge', (1 - game.cooldown / cooldown) * 100 + '%')
     boost.classList.toggle('charging', game.cooldown > 0)
     feeding.classList.toggle('on', feed && !game.complete)
@@ -442,6 +462,7 @@ export function interfaceLayer(action: (key: string) => void) {
     },
     update(session: Session, started: boolean, feed: boolean) {
       const game = session.active.game
+      updateBonus(bonus, session)
       if (game.stage !== '1D') return updateEarly(game, feed)
       const w = game.world
       const c = w.player,
@@ -492,7 +513,8 @@ export function interfaceLayer(action: (key: string) => void) {
         region.textContent = biome
         if (started) say(biome, 1500)
       }
-      boost.style.setProperty('--charge', (1 - c.cooldown / DASH_COOLDOWN) * 100 + '%')
+      const cooldown = DASH_COOLDOWN * (w.bonus === 'mobility' ? 0.7 : 1)
+      boost.style.setProperty('--charge', Math.max(0, 1 - c.cooldown / cooldown) * 100 + '%')
       boost.classList.toggle('charging', c.cooldown > 0)
       feeding.classList.toggle('on', feed)
       if (!started) feeding.title = 'Mantén E o el clic junto a la célula azul'

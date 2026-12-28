@@ -35,7 +35,7 @@ export const guide = {
     verb: 'Captar',
     goal: 'Elige una fuente de energía y aprovéchala.',
     detail:
-      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E sobre la fuente activa. Cuando se agote, busca otra mientras se recarga.',
+      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E o el clic sobre una fuente activa para especializarte. La luz también recupera energía al descansar.',
     result: 'Metabolismo especializado',
     bridge:
       'Tu linaje conserva esta vía de obtención de energía. Ahora podrás incorporar nuevas estructuras.',

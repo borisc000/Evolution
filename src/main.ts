@@ -1,6 +1,9 @@
 import '@fontsource-variable/manrope'
 import './style.css'
 import './ui/campaign.css'
+import './ui/bonus.css'
+import { bonusHolder, bonusOpen, offerBonus, deferBonus, chooseBonus } from './campaign/bonus.ts'
+import { bonusName } from './ui/bonus.ts'
 import {
   step,
   chooseDaughter,
@@ -99,7 +102,9 @@ function start() {
     ui.say('')
     ui.observe(false)
     ui.describe(session)
-    show(game.stage === '1D' ? game.world.phase : 'playing')
+    const awaiting =
+      run !== session.legacy && bonusOpen(game) && bonusHolder(game).bonus === 'ready'
+    show(awaiting ? 'bonus' : game.stage === '1D' ? game.world.phase : 'playing')
     save()
     if (checkpoint > 0 && view === 'playing' && (game.stage === '1D' || !game.complete))
       ui.say('Partida recuperada · Muévete para continuar', 3300)
@@ -121,6 +126,24 @@ function start() {
       game = run.game
     if (key === 'sound') {
       ui.sound(audio.toggle())
+      return
+    }
+    if (view === 'bonus') {
+      if (key === 'return' || key === 'bonus') {
+        deferBonus(game)
+        show('playing')
+        save()
+      } else if ((key === 'focus' || key === 'mobility') && chooseBonus(game, key)) {
+        show('playing')
+        save()
+        audio.play('split')
+        ui.say(bonusName(game, key) + ' · Hasta el final de ' + game.stage)
+      }
+      return
+    }
+    if (key === 'bonus' && view === 'playing' && run !== session.legacy && bonusOpen(game)) {
+      offerBonus(game, 'inspect')
+      show('bonus')
       return
     }
     if (key === 'observe' && view === 'playing') {
@@ -253,6 +276,10 @@ function start() {
       action(code === 'KeyG' || view === 'stages' ? 'stages' : 'science')
       return
     }
+    if (code === 'KeyR') {
+      action('bonus')
+      return
+    }
     if (code === 'KeyH' || e.key === '?') {
       action('help')
       return
@@ -267,7 +294,9 @@ function start() {
     }
     if (view !== 'playing') {
       const digit = Number(e.key)
-      if (view === 'trait' && game.stage === '1D' && digit >= 1 && digit <= 3)
+      if (view === 'bonus' && (digit === 1 || digit === 2))
+        action(digit === 1 ? 'focus' : 'mobility')
+      else if (view === 'trait' && game.stage === '1D' && digit >= 1 && digit <= 3)
         action(alternatives(game.world.player.trait)[digit - 1])
       else if (view === 'daughter' && (digit === 1 || digit === 2)) action(String(digit - 1))
       else if (code === 'Enter' && document.activeElement === document.body)
@@ -398,6 +427,11 @@ function start() {
           audio.play('won')
           save()
         } else if (prior !== current) audio.play('food')
+      }
+      if (view === 'playing' && run !== session.legacy && offerBonus(game, input)) {
+        ui.say('')
+        audio.play('meal')
+        show('bonus')
       }
       const time = game.stage === '1D' ? game.world.time : game.time
       if (time - checkpoint > 3) {
