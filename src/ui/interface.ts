@@ -1,3 +1,13 @@
+import {
+  isOrigin,
+  isPractice,
+  metabolism,
+  readings,
+  stages,
+  type Early,
+  type Session,
+} from '../campaign/index.ts'
+import { guide, routeName, routeNote, stagesPanel } from './guide.ts'
 import { drawCell } from '../art/cell.ts'
 import {
   reach,
@@ -10,7 +20,7 @@ import {
   type Vec,
 } from '../sim/index.ts'
 
-export type Page = World['phase'] | 'pause' | 'help' | 'science' | 'confirm'
+export type Page = World['phase'] | 'pause' | 'help' | 'science' | 'confirm' | 'stages' | 'new'
 import { traits, alternatives } from './variants.ts'
 const paths = {
   microscope:
@@ -34,10 +44,65 @@ const button = (key: string, text: string, primary = false) =>
 const entry = (k: string, v: string) =>
   `<div class="data"><span>${k}</span><strong>${v}</strong></div>`
 
-function panel(w: World, page: Page) {
+function panel(session: Session, page: Page) {
+  const game = session.active.game
+  const id = game.stage
+  const info = guide[id]
+  const practice = isPractice(session)
+  const title = (sub: string, head: string) => `<small>${sub}</small><h1 id="heading">${head}</h1>`
+  const path = metabolism(game)
+  const metabolic = path
+    ? `<p class="inherited">${routeName[path]} · ${routeNote(session)}</p>`
+    : ''
+  const returnTrip =
+    session.active !== session.campaign ? button('campaign', 'Volver a mi campaña') : ''
+  if (page === 'stages') return stagesPanel(session, close)
+  if (page === 'help') {
+    const simple = game.stage !== '1D'
+    const field = id === '0A' || id === '0B'
+    const extra =
+      id === '1D'
+        ? 'Esquiva de lado cuando veas la línea roja. Dos divisiones desbloquean la adhesión.'
+        : id === '0A'
+          ? 'El pulso amplía el alcance del campo durante unos instantes.'
+          : id === '1B'
+            ? 'La elección afecta a tu linaje hasta la etapa 1D.'
+            : ''
+    return `<section class="manual">${close}${title('Etapa ' + id + ' · Guía de campo', info.name)}
+      <p>${info.detail} ${extra}</p>${metabolic}
+      ${
+        entry(field ? 'Desplazar' : 'Nadar', 'WASD o flechas') +
+        entry(info.verb, simple ? 'Mantener E' : 'Mantener E o clic') +
+        (simple ? entry('Mover y ' + info.verb.toLowerCase(), 'Mantener clic') : '') +
+        entry(field ? 'Pulso' : 'Impulso', 'Espacio') +
+        entry('Zoom', 'Rueda') +
+        entry('Microscopio a media velocidad', 'V') +
+        (simple ? '' : entry('Mapa y linaje', 'Tab')) +
+        entry('Etapas', simple ? 'Tab o G' : 'G') +
+        entry('Pausa', 'Esc')
+      }
+      ${button('return', 'Entendido', true)}</section>`
+  }
+  if (page === 'pause')
+    return `<section>${close}${title(info.name + ' · ' + id, 'En pausa')}
+      <p>${info.goal}</p>${button('return', 'Reanudar', true)}
+      ${
+        button('stages', 'Etapas del linaje') +
+        (id === '1D' ? button('science', 'Mapa y linaje') : '') +
+        button('help', 'Cómo jugar') +
+        button('reset', 'Reiniciar etapa') +
+        (returnTrip || button('new', 'Nueva campaña'))
+      }</section>`
+  if (page === 'confirm' || page === 'new') {
+    const fresh = page === 'new'
+    return `<section>${title(fresh ? 'Campaña' : info.name, fresh ? '¿Volver al origen?' : '¿Reiniciar la etapa?')}
+      <p>${fresh ? 'Se borrará el progreso de la campaña y empezarás en química prebiótica.' : practice ? 'Volverás al comienzo de esta práctica. Tu campaña se conserva.' : 'Perderás el progreso de esta etapa. Las anteriores se conservarán.'}</p>
+      ${button('return', 'Conservar partida', true) + button(fresh ? 'begin' : 'restart', 'Reiniciar')}</section>`
+  }
+  if (game.stage !== '1D') return ''
+  const w = game.world
   const c = w.player
   const summary = `Generación ${num(c.generation)} · ${w.divisions} divisiones · ${w.meals} capturas`
-  const title = (sub: string, head: string) => `<small>${sub}</small><h1 id="heading">${head}</h1>`
   function variant(trait: Trait, n: number, action: string) {
     const [name, good, cost] = traits[trait]
     const daughter = page === 'daughter'
@@ -77,29 +142,16 @@ function panel(w: World, page: Page) {
         <div>${entry('Generación', num(c.generation))}${entry('Capturas', String(w.meals))}${entry('Divisiones', String(w.divisions))}</div>
       </div>
       <div class="data objective"><span>Objetivo</span><strong>${w.adhesion ? 'Comparte energía con tu linaje' : w.divisions === 0 ? 'Alcanza 100 de biomasa' : 'Completa la segunda división'}</strong></div><p class="lineage">${relatives.length ? 'Familia activa · ' + relatives.map((f) => traits[f.trait][0] + ' G' + num(f.generation)).join(' · ') : 'Aún no hay otras células de tu linaje en la laguna.'}</p>
-      ${button('return', 'Volver · Tab', true)}</section>`
+      ${metabolic}${button('return', 'Volver · Tab', true)}</section>`
     }
-    case 'help':
-      return `<section>${close}${title('Etapa 01 · Unicelular', 'Cómo jugar')}
-      <p>Llena la biomasa para dividirte. Completa dos divisiones para que tu familia pueda compartir energía.</p>
-      ${entry('Nadar', 'WASD o flechas') + entry('Engullir una presa', 'Mantén clic o E') + entry('Impulso para esquivar', 'Espacio') + entry('Acercar o alejar', 'Rueda') + entry('Microscopio a media velocidad', 'V') + entry('Mapa y linaje', 'Tab') + entry('Pausar', 'Esc')}
-      <p>Atraviesa las nubes ámbar para absorberlas. Para comer una célula azul, mantén E hasta llenar la barra de captura. Si ves una línea roja, esquiva de lado.</p>
-      ${button('return', 'Entendido', true)}</section>`
-    case 'pause':
-      return `<section>${close}${title('Evolution · ' + habitatAt(c), 'En pausa')}
-        <p>${summary}</p>${button('return', 'Reanudar', true)}
-        ${button('science', 'Mapa y linaje') + button('help', 'Cómo jugar') + button('reset', 'Nueva partida')}</section>`
-    case 'confirm':
-      return `<section>${title('Nueva partida', '¿Reiniciar tu linaje?')}<p>Se perderá el progreso de esta partida. Empezarás con una célula nueva en la laguna.</p>
-        ${button('return', 'Conservar partida', true) + button('restart', 'Reiniciar')}</section>`
     case 'won':
-      return `<section><div class="helix">${icon('dna')}</div>${title('Hito alcanzado · Dos divisiones', 'Primer vínculo')}
-        <p>Tu linaje desarrolló la adhesión. Acércate a una célula de tu familia para compartir energía si una de las dos tiene pocas reservas.</p>
-        <p>${summary}</p>${button('return', 'Seguir explorando', true) + button('restart', 'Nueva partida')}</section>`
+      return `<section><div class="helix">${icon('dna')}</div>${title((practice ? 'Práctica' : session.active === session.legacy ? 'Partida clásica' : 'Campaña completada') + ' · Hito 1D', 'Primer vínculo')}
+        <p>Tu linaje desarrolló la adhesión. Acércate a una célula de tu familia para compartir energía cuando vuestras reservas sean distintas.</p>
+        <p>${summary}</p>${button('return', 'Seguir explorando', true) + button('stages', 'Ver etapas') + returnTrip}</section>`
     case 'lost':
       return `<section>${title('Fin de la expedición', 'Linaje extinto')}
       <p>Se agotó la energía de tu última célula. Sigue las corrientes doradas para recuperar tus reservas y evita el ataque de los cazadores.</p>
-      <p>${summary}</p>${button('restart', 'Volver a empezar', true)}</section>`
+      <p>${summary}</p>${button('restart', 'Reintentar 1D', true) + returnTrip}</section>`
     default:
       return ''
   }
@@ -154,30 +206,52 @@ export function interfaceLayer(action: (key: string) => void) {
   const hud = document.getElementById('hud')!,
     modal = document.getElementById('modal')!
   const message = document.getElementById('message')!
-  hud.innerHTML = `<div class="field-title">Vista celular</div>
+  hud.innerHTML = `<button class="field-title" data-act="stages" title="Etapas del linaje · G" aria-label="Ver etapas del linaje">
+    <span>Etapas</span>${stages.map((id) => `<b data-step="${id}">${id}</b>`).join('')}
+    </button>
     <aside class="lifeline">
-      <header>Célula seguida</header>
+      <header id="stageLabel"></header>
+      <h2 id="stageName"></h2>
       <div id="generation"><span id="morph">Generalista</span> <span>Gen. <b id="gen">01</b></span></div>
-      <div class="metric">Energía disponible <div class="meter" role="meter" aria-label="Energía"><i id="energy"></i></div><span id="energyValue"></span></div>
-      <div class="metric matter">Biomasa <div class="meter" role="meter" aria-label="Biomasa"><i id="mass"></i></div><span id="massValue"></span></div>
+      <div class="metric"><label>Energía disponible</label><div class="meter" role="meter"><i id="energy"></i></div><span id="energyValue"></span></div>
+      <div class="metric matter"><label>Biomasa</label><div class="meter" role="meter"><i id="mass"></i></div><span id="massValue"></span></div>
       <div id="activity">
-        <header id="state">Presa al alcance</header>
-        <div id="note">Mantén E para engullir a la presa azul.</div>
-        <div id="rate"></div>
-        <div id="capture"><i></i></div>
+        <header id="state"></header>
+        <div id="note"></div>
+        <div id="capture" hidden><i></i></div>
+        <div id="pathways" hidden>
+          <button data-act="light"><kbd>1</kbd><span>Luz<small>Recupera energía en reposo</small></span></button>
+          <button data-act="mineral"><kbd>2</kbd><span>Minerales<small>Recarga antes el impulso</small></span></button>
+        </div>
+        <div id="route" hidden></div><div id="rate"></div>
+        <button id="advance" data-act="advance" hidden></button>
       </div>
       <footer>
-        <button data-act="observe" aria-pressed="false" title="Observar la célula a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
-        <button id="location" data-act="science" title="Mapa y linaje · Tab">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>
+        <button data-act="campaign" id="back" hidden>Volver a mi campaña</button>
+        <button data-act="observe" aria-pressed="false" title="Observar a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
+        <button id="location" data-act="science">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>
         <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause'))}</nav>
       </footer>
     </aside>
     <div class="controls">
-      <span><kbd>WASD</kbd> Nadar</span>
-      <span id="feed"><kbd>E</kbd> Engullir</span>
-      <span><kbd id="boost">Espacio</kbd> Impulso</span>
+      <span><kbd>WASD</kbd><span id="moveVerb"></span></span>
+      <span id="feed"><kbd>E</kbd><span id="feedVerb"></span></span>
+      <span><kbd id="boost">Espacio</kbd><span id="pulseVerb"></span></span>
       <span><kbd>Rueda</kbd> Zoom</span>
     </div>`
+  const byId = (id: string) => document.getElementById(id)!
+  const put = (el: Element, value: string) => {
+    if (el.textContent !== value) el.textContent = value
+  }
+  const stageLabel = byId('stageLabel'),
+    stageName = byId('stageName'),
+    generationRow = byId('generation')
+  const route = byId('route'),
+    advance = byId('advance'),
+    pathways = byId('pathways'),
+    location = byId('location')
+  const metrics = Array.from(hud.querySelectorAll('.metric label'))
+  const track = Array.from(hud.querySelectorAll<HTMLElement>('[data-step]'))
   const state = document.getElementById('state')!
   const note = document.getElementById('note')!
   const capture = hud.querySelector<HTMLElement>('#capture i')!
@@ -240,14 +314,99 @@ export function interfaceLayer(action: (key: string) => void) {
       ctx.restore()
     }
   }
-  const meter = (el: HTMLElement, value: number) => {
-    const pct = Math.floor(value)
-    if (el.parentElement!.getAttribute('aria-valuenow') === String(pct)) return
-    el.parentElement!.nextElementSibling!.textContent = String(pct)
-    el.style.transform = 'scaleX(' + pct / 100 + ')'
-    el.parentElement!.setAttribute('aria-valuenow', String(pct))
+  function meter(el: HTMLElement, name: string, value: number, max = 100) {
+    const p = el.parentElement!
+    const n = Math.max(0, Math.min(max, Math.floor(value + 1e-7)))
+    const label = metrics[el === energy ? 0 : 1]
+    put(label, name)
+    const text = max === 100 ? String(n) : n + ' / ' + max
+    if (p.getAttribute('aria-label') !== name) p.setAttribute('aria-label', name)
+    if (p.getAttribute('aria-valuemax') !== String(max))
+      p.setAttribute('aria-valuemax', String(max))
+    if (p.getAttribute('aria-valuenow') !== String(n)) p.setAttribute('aria-valuenow', String(n))
+    put(p.nextElementSibling!, text)
+    el.style.transform = 'scaleX(' + Math.min(1, value / max) + ')'
+  }
+  function describe(session: Session) {
+    const { game } = session.active
+    const id = game.stage
+    const late = id === '1D'
+    const field = id === '0A' || id === '0B'
+    const details = guide[id]
+    hud.dataset.stage = id
+    stageLabel.textContent =
+      (isPractice(session)
+        ? 'Práctica'
+        : session.active === session.legacy
+          ? 'Partida clásica'
+          : 'Etapa') +
+      ' ' +
+      id
+    stageName.textContent = details.name
+    generationRow.hidden = !late
+    byId('back').hidden = session.active === session.campaign
+    byId('moveVerb').textContent = id === '0A' ? 'Mover campo' : id === '0B' ? 'Mover' : 'Nadar'
+    byId('feedVerb').textContent = details.verb
+    byId('pulseVerb').textContent = field ? 'Pulso' : 'Impulso'
+    feeding.title = late
+      ? 'Mantén E o el clic junto a una presa azul'
+      : 'Mantén E o el clic para ' + details.verb.toLowerCase()
+    location.title = late ? 'Mapa y linaje · Tab' : 'Etapas del linaje · Tab'
+    if (!late) region.textContent = 'Etapas del linaje'
+    track.forEach((node) => {
+      const current = node.dataset.step === id
+      node.classList.toggle('here', current)
+      node.classList.toggle(
+        'done',
+        session.active.history.some((h) => h.stage === node.dataset.step),
+      )
+    })
+    pathways.hidden = advance.hidden = capture.parentElement!.hidden = true
+    energy.classList.remove('low')
+    state.classList.remove('warning')
+    hud.classList.remove('achieved')
+    put(state, '')
+    const path = metabolism(game)
+    route.hidden = !path
+    if (path) {
+      route.textContent = routeName[path]
+      route.title = routeNote(session)
+    }
+    if (!late)
+      advance.innerHTML = 'Avanzar a ' + stages[stages.indexOf(id) + 1] + ' <kbd>Enter ↵</kbd>'
+  }
+  function updateEarly(game: Early, feed: boolean) {
+    const info = readings(game)
+    const first = info.meters[0],
+      second = info.meters[1]
+    meter(energy, first.name, first.value, first.max)
+    meter(mass, second.name, second.value, second.max)
+    const select = game.stage === '1B' && !game.route
+    const entry = guide[game.stage]
+    put(state, game.complete ? entry.result : info.status)
+    put(
+      note,
+      game.complete
+        ? entry.bridge
+        : select
+          ? 'Tu elección se hereda en las siguientes etapas.'
+          : info.hint,
+    )
+    pathways.hidden = !select
+    advance.hidden = !game.complete
+    route.hidden = !game.route || (game.stage === '1B' && !game.complete)
+    if (game.route) put(route, routeName[game.route])
+    hud.classList.toggle('achieved', game.complete)
+    capture.parentElement!.hidden = game.complete || select
+    capture.style.transform = 'scaleX(' + Math.max(0, Math.min(1, info.progress)) + ')'
+    const cooldown = isOrigin(game) ? 4 : game.route === 'mineral' ? 1.45 : 2
+    boost.style.setProperty('--charge', (1 - game.cooldown / cooldown) * 100 + '%')
+    boost.classList.toggle('charging', game.cooldown > 0)
+    feeding.classList.toggle('on', feed && !game.complete)
+    if (hud.classList.contains('observing')) put(rate, Math.floor(game.time) + ' s de simulación')
   }
   return {
+    describe,
     say,
     animate: paint,
     observe(on: boolean) {
@@ -263,15 +422,16 @@ export function interfaceLayer(action: (key: string) => void) {
       sound.title = on ? 'Silenciar · M' : 'Activar sonido · M'
       sound.setAttribute('aria-label', sound.title)
     },
-    show(w: World, page: Page) {
+    show(session: Session, page: Page) {
       const playing = page === 'playing'
       hud.hidden = !playing
       modal.hidden = playing
       message.hidden = !playing
-      modal.innerHTML = panel(w, page)
+      modal.innerHTML = panel(session, page)
       modal.className = page
       choices = Array.from(modal.querySelectorAll('canvas[data-trait]'))
-      if (page === 'science') map(w, modal.querySelector('#map')!)
+      if (page === 'science' && session.active.game.stage === '1D')
+        map(session.active.game.world, modal.querySelector('#map')!)
       if (!playing) {
         modal.scrollTop = 0
         modal.setAttribute('role', 'dialog')
@@ -280,7 +440,10 @@ export function interfaceLayer(action: (key: string) => void) {
       last = -100
       paint(performance.now())
     },
-    update(w: World, started: boolean, feed: boolean) {
+    update(session: Session, started: boolean, feed: boolean) {
+      const game = session.active.game
+      if (game.stage !== '1D') return updateEarly(game, feed)
+      const w = game.world
       const c = w.player,
         biome = habitatAt(c)
       if (hud.classList.contains('observing')) {
@@ -322,8 +485,8 @@ export function interfaceLayer(action: (key: string) => void) {
       capture.style.transform = 'scaleX(' + c.feeding + ')'
       const generation = num(c.generation)
       if (gen.textContent !== generation) gen.textContent = generation
-      meter(energy, c.energy)
-      meter(mass, c.biomass)
+      meter(energy, 'Energía disponible', c.energy)
+      meter(mass, 'Biomasa', c.biomass)
       energy.classList.toggle('low', c.energy < 22)
       if (region.textContent !== biome) {
         region.textContent = biome

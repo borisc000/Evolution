@@ -64,6 +64,8 @@ export type EventType =
   | 'won'
   | 'lost'
 export interface World {
+  // The 1B metabolic pathway belongs to this lineage, including its descendants.
+  metabolism?: 'light' | 'mineral'
   time: number
   phase: 'playing' | 'trait' | 'daughter' | 'won' | 'lost'
   player: Cell

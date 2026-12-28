@@ -4,7 +4,7 @@ import type { Vec, Trait } from '../sim/world.ts'
 interface Pose {
   angle: number
   scale: number
-  landmarks: { nucleus: Vec; membrane: Vec; motor: Vec }
+  landmarks: { symbiont: Vec; nucleus: Vec; membrane: Vec; motor: Vec }
 }
 
 const structure = {
@@ -105,6 +105,14 @@ export function annotate(
     '#9de7fe',
     structure[trait][0],
     structure[trait][1],
+  )
+  point(
+    landmarks.symbiont,
+    -membraneSide,
+    -motorY * lift,
+    '#88d2ff',
+    'Endosimbionte',
+    'Aporta energía',
   )
   ctx.restore()
 }

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import type { Early } from '../campaign/index.ts'
+import { precursors } from './precursors.ts'
 import { water } from './water.ts'
 import { tracers } from './tracers.ts'
 import { annotate } from './annotations.ts'
@@ -25,6 +27,8 @@ export function microscope(canvas: HTMLCanvasElement) {
     powerPreference: 'high-performance',
   })
   const scene = new T.Scene()
+  const early = precursors()
+  let closeUp = 2.1
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 150)
   camera.position.z = 70
   const backdrop = water(scene),
@@ -221,6 +225,30 @@ export function microscope(canvas: HTMLCanvasElement) {
     }
     ctx.restore()
   }
+  function project(spanX: number, spanY: number) {
+    camera.position.x = x
+    camera.position.y = -y
+    camera.left = -spanX / 2
+    camera.right = spanX / 2
+    camera.top = spanY / 2
+    camera.bottom = -spanY / 2
+    camera.updateProjectionMatrix()
+  }
+
+  function renderEarly(game: Early, dt: number, observing: boolean) {
+    time += observing ? dt / 2 : dt
+    const target = observing ? closeUp : magnification
+    const damp = (a: number, b: number) => (initial || reduced ? b : T.MathUtils.damp(a, b, 12, dt))
+    zoom = damp(zoom, target)
+    const f = early.focus(game)
+    const follow = observing ? 1 : T.MathUtils.smoothstep(zoom, 1, 1.45)
+    x = damp(x, f.x * follow)
+    y = damp(y, f.y * follow)
+    scale = Math.min(height / 735, width / 930) * zoom
+    project(width / scale, height / scale)
+    initial = false
+    early.draw(renderer, camera, ctx, game, time, observing, scale, width, height)
+  }
   function render(w: World, dt: number, started: boolean, observing: boolean) {
     // Adapt only the pixel buffer on slower GPUs. World units, time and HUD stay independent.
     if (started && dt > 0) {
@@ -270,13 +298,7 @@ export function microscope(canvas: HTMLCanvasElement) {
     x = initial ? goalX : damp(goalX, x, 7)
     y = initial ? goalY : damp(goalY, y, 7)
     initial = false
-    camera.position.x = x
-    camera.position.y = -y
-    camera.left = -spanX / 2
-    camera.right = spanX / 2
-    camera.top = spanY / 2
-    camera.bottom = -spanY / 2
-    camera.updateProjectionMatrix()
+    project(spanX, spanY)
     backdrop(x, y, spanX, spanY, time)
     flora(time, x, y, scope)
     flow(w, elapsed, time, ratio * quality * scale, inFrame)
@@ -287,7 +309,16 @@ export function microscope(canvas: HTMLCanvasElement) {
   }
   return {
     render,
-    zoomBy: (mult: number, observing: boolean) => {
+    renderEarly,
+    zoomBy: (mult: number, observing: boolean, precursor = false) => {
+      if (precursor && observing) {
+        closeUp = clamp(closeUp * mult, 1.05, 2.65)
+        return
+      }
+      if (precursor) {
+        magnification = clamp(magnification * mult, 0.75, 1.6)
+        return
+      }
       if (observing) observationZoom = clamp(observationZoom * mult, 0.9, 1.58)
       else magnification = clamp(magnification * mult, 0.54, 1.42)
     },
@@ -295,6 +326,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       initial = true
       scope = 0
       observationZoom = 1.34
+      closeUp = 2.1
       bursts = []
       zoom = magnification = 1
     },

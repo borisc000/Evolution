@@ -181,7 +181,7 @@ export function drawCell(
   const shape = body(ctx, skin, trait, motion)
   ctx.save()
   if (motion.scoop > 0.01) ctx.clip(shape)
-  const nucleus = interior(ctx, skin, trait, motion)
+  const { nucleus, symbiont } = interior(ctx, skin, trait, motion)
   ctx.restore()
   bilayer(ctx, skin, trait, motion)
   const motor =
@@ -192,5 +192,5 @@ export function drawCell(
         : flagella(ctx, skin, motion, trait === 'speed')
   const membrane = transport(ctx, skin, trait, motion)
   ctx.restore()
-  return { nucleus, membrane, motor }
+  return { nucleus, symbiont, membrane, motor }
 }

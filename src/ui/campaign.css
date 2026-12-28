@@ -1,0 +1,313 @@
+.field-title {
+  display: inline-flex;
+  align-items: center;
+  font-size: clamp(13px, 1.07vw, 18px);
+  color: #adc7d0;
+  text-shadow: 0 1px 4px #03161e;
+}
+.field-title > span {
+  margin-right: 1.6em;
+}
+.field-title b {
+  color: #87a6b2;
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+  font-size: 0.94em;
+}
+.field-title b + b:before {
+  content: '';
+  width: clamp(12px, 1.75vw, 31px);
+  height: 1px;
+  margin: 0 0.6em;
+  background: #2d5260;
+}
+.field-title b.done:before,
+.field-title b.here:before {
+  background: #4f9b92;
+}
+.field-title b.done {
+  color: #63b6a4;
+}
+.field-title b.here,
+.field-title:hover span {
+  color: var(--mint);
+  font-weight: bold;
+}
+#stageLabel {
+  font-size: 0.86em;
+}
+#stageName {
+  font-weight: 600;
+  font-size: clamp(22px, 1.75vw, 34px);
+  line-height: 1.18;
+  letter-spacing: -0.026em;
+  margin: 0.58em 0 1.46em;
+  text-wrap: balance;
+}
+#hud[data-stage='1D'] #stageName {
+  margin-bottom: 0;
+}
+#generation {
+  font-size: 0.9em;
+  margin: 0.58em 0 2em;
+  color: #c2d8de;
+}
+#hud[data-stage='0A'] .metric:not(.matter) span,
+#hud[data-stage='0B'] .metric:not(.matter) span {
+  color: var(--mint);
+}
+#hud:is([data-stage='0A'], [data-stage='0B']) .matter span {
+  color: #ffc270;
+}
+#hud:is([data-stage='0A'], [data-stage='0B']) #energy {
+  background: var(--mint);
+}
+#hud:is([data-stage='0A'], [data-stage='0B']) #mass {
+  background: #ffc270;
+}
+#hud[data-stage='1C'] #energy {
+  background: #c0a5ff;
+}
+#hud[data-stage='1C'] #mass {
+  background: #88d6f5;
+}
+#hud[data-stage='1C'] .metric:not(.matter) span {
+  color: #c0a5ff;
+}
+#hud[data-stage='1C'] .matter span {
+  color: #88d6f5;
+}
+#hud:not([data-stage='1D']) #capture {
+  height: 3px;
+  background: #21474e;
+}
+#hud:not([data-stage='1D']) #capture i {
+  background: #7cd0cc;
+}
+#hud:not([data-stage='1D']) #activity {
+  min-height: 0;
+}
+#hud.achieved #state {
+  color: var(--mint);
+}
+#route {
+  color: var(--mint);
+  font: 0.82em var(--mono);
+  margin-top: 1.25em;
+}
+#pathways {
+  display: grid;
+  gap: 8px;
+  margin-top: 1.05em;
+}
+#pathways button {
+  display: flex;
+  width: 100%;
+  padding: 0.68em 0.65em;
+  gap: 0.8em;
+  align-items: center;
+  text-align: left;
+  border: 1px solid #80ebce54;
+  border-radius: 7px;
+  color: var(--mint);
+}
+#pathways button + button {
+  color: #ffbb83;
+  border-color: #ffc27061;
+}
+#pathways button:hover {
+  background: #fff1;
+  border-color: currentColor;
+}
+#pathways kbd {
+  font: 0.85em var(--mono);
+  padding: 0.25em 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+#pathways small {
+  display: block;
+  font:
+    500 0.75em/1.4 'Manrope Variable',
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  margin-top: 0.2em;
+  color: #c0d9db;
+}
+#advance {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  border-radius: 7px;
+  background: var(--mint);
+  color: #06232a;
+  font-weight: 700;
+  margin-top: 1.8em;
+  padding: 0.76em 0.89em;
+  font-size: 0.93em;
+}
+#advance:hover {
+  background: #a1f8e3;
+}
+#hud #advance kbd {
+  font: 0.84em var(--mono);
+}
+#back {
+  color: var(--mint);
+}
+#back:before {
+  content: '←';
+}
+.itinerary {
+  width: min(90vw, 670px);
+  padding: clamp(20px, 3.8vh, 42px) clamp(24px, 3.4vw, 48px);
+  background: #07242d;
+  border: 1px solid #31505b;
+  border-radius: 15px;
+  position: relative;
+  margin: auto;
+  animation: arrive 0.2s ease-out;
+}
+.itinerary h1 {
+  font-size: clamp(25px, 2.28vw, 38px);
+  letter-spacing: -0.03em;
+}
+.itinerary > button[data-act='return'] {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  right: 22px;
+  top: 22px;
+  width: 34px;
+  height: 34px;
+  color: #ccdddf;
+}
+.itinerary > button:hover {
+  color: var(--mint);
+}
+.itinerary p {
+  font-size: clamp(13px, 1vw, 16px);
+  margin: 0.42em 0 1.25em;
+}
+.chapter {
+  display: grid;
+  grid-template-columns: 66px 1fr auto;
+  gap: 14px;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  padding: clamp(8px, 1.65vh, 20px) 0;
+  border-top: 1px solid #22464e;
+}
+.chapter svg {
+  width: 65px;
+  height: 46px;
+}
+.chapter-copy {
+  display: grid;
+  gap: 0.35em;
+}
+.chapter-copy strong {
+  font-size: clamp(15px, 1.15vw, 20px);
+  font-weight: 610;
+}
+.chapter-copy b {
+  font: normal 0.89em var(--mono);
+  margin-right: 0.35em;
+  color: var(--mint);
+}
+.chapter-copy span {
+  font-size: clamp(12px, 0.93vw, 15px);
+  color: #acc8d0;
+}
+.chapter-action {
+  font: clamp(12px, 0.92vw, 14px) var(--mono);
+  color: #bed7d9;
+}
+.chapter:is(:hover, .current) :is(strong, .chapter-action) {
+  color: var(--mint);
+}
+.chapter:hover {
+  background: #0e353c;
+}
+.legacy {
+  margin-top: 1em;
+  color: #c4dce4;
+  font-size: 14px;
+}
+section.manual {
+  padding: 28px 38px;
+}
+.manual h1 {
+  font-size: clamp(23px, 2.1vw, 32px);
+}
+.manual .data {
+  padding: 8px 0;
+}
+.inherited {
+  font-size: 14px;
+  margin: 0.7em auto;
+  color: var(--mint);
+}
+@media (max-height: 790px) {
+  .lifeline {
+    padding-block: 26px;
+  }
+  #stageName {
+    font-size: 22px;
+    margin: 0.48em 0 1em;
+  }
+  #activity {
+    margin: 0.25em 0 1em;
+    padding-top: 1.1em;
+  }
+  .metric {
+    margin-bottom: 1.1em;
+  }
+  #note {
+    margin-top: 0.58em;
+  }
+  .lifeline footer > button {
+    padding: 0.53em 0;
+  }
+  .lifeline footer nav {
+    margin-top: 0.5em;
+    padding-top: 0.7em;
+  }
+  #hud {
+    font-size: clamp(14px, 1.14vw, 16px);
+  }
+  .manual p {
+    font-size: 14px;
+    margin-bottom: 1em;
+  }
+}
+@media (max-height: 660px) {
+  .lifeline {
+    padding-block: 18px;
+  }
+  #hud {
+    font-size: 13px;
+  }
+  #stageName {
+    font-size: 19px;
+  }
+  #activity {
+    min-height: 0;
+  }
+  #pathways button {
+    padding: 0.36em 0.6em;
+  }
+  .itinerary {
+    padding: 16px 30px;
+  }
+  .chapter {
+    padding: 5px 0;
+  }
+  .manual .data {
+    padding: 5px 0;
+  }
+}

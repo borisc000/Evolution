@@ -1,0 +1,136 @@
+import { isPractice, metabolism, stages, type Session } from '../campaign/index.ts'
+import type { StageId } from '../campaign/types.ts'
+
+export const guide = {
+  '0A': {
+    name: 'Química prebiótica',
+    verb: 'Atraer',
+    goal: 'Forma seis agregados estables.',
+    detail:
+      'Mueve el campo con WASD. Mantén E para reunir cuatro partículas turquesa y cuatro ámbar. Sigue atrayéndolas hasta que se unan. Si falta un color, busca otro grupo.',
+    result: 'Seis agregados estables',
+    bridge:
+      'Los agregados quedan dentro de una vesícula. Completa la membrana para conservar su contenido.',
+  },
+  '0B': {
+    name: 'Protocélula',
+    verb: 'Atraer',
+    goal: 'Cierra la membrana y retén nutrientes.',
+    detail:
+      'Recoge lípidos turquesa hasta cerrar los 20 segmentos. Atrae diez nutrientes ámbar y mantén E durante tres segundos. El pulso aumenta el alcance y reduce las fugas.',
+    result: 'Membrana cerrada',
+    bridge: 'La vesícula conserva su reserva. La primera célula usará esos nutrientes para crecer.',
+  },
+  '1A': {
+    name: 'Célula procariota',
+    verb: 'Absorber',
+    goal: 'Crece hasta la primera fisión.',
+    detail:
+      'Roza las nubes ámbar para recoger nutrientes. Mantén E para acelerar la absorción. Al acumular 100 de biomasa, la célula se divide y sigues a una hija.',
+    result: 'Primera fisión',
+    bridge: 'La célula se ha dividido. Una hija podrá aprovechar una nueva fuente de energía.',
+  },
+  '1B': {
+    name: 'Especialización metabólica',
+    verb: 'Captar',
+    goal: 'Elige una fuente de energía y aprovéchala.',
+    detail:
+      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E sobre la fuente activa. Cuando se agote, busca otra mientras se recarga.',
+    result: 'Metabolismo especializado',
+    bridge:
+      'Tu linaje conserva esta vía de obtención de energía. Ahora podrás incorporar nuevas estructuras.',
+  },
+  '1C': {
+    name: 'Célula eucariota',
+    verb: 'Integrar',
+    goal: 'Organiza el núcleo e integra un simbionte.',
+    detail:
+      'Mantén E junto a cada una de las cuatro nubes violetas. Cuando el núcleo esté organizado, acércate al microbio azul. Mantén el contacto y E hasta que se integre.',
+    result: 'Simbiosis estable',
+    bridge:
+      'El núcleo y el simbionte ya forman parte de la célula. En la laguna tendrás que alimentarte y sobrevivir.',
+  },
+  '1D': {
+    name: 'Protista complejo',
+    verb: 'Engullir',
+    goal: 'Supera dos divisiones y forma el primer vínculo.',
+    detail:
+      'Recoge partículas ámbar. Mantén E o el clic cerca de una presa azul. Usa el impulso para esquivar las embestidas rojas. Con 100 de biomasa eliges un rasgo y una hija.',
+    result: 'Primer vínculo',
+    bridge: 'La adhesión permite compartir energía con los miembros cercanos del linaje.',
+  },
+} satisfies Record<StageId, Record<string, string>>
+
+export const routeName = { light: 'Fototrofía', mineral: 'Quimiotrofía' }
+export function routeNote(session: Session) {
+  const game = session.active.game
+  const path = metabolism(game)
+  if (!path) return ''
+  if (game.stage === '1D')
+    return path === 'light'
+      ? 'Recuperas energía en reposo en la laguna y el bosque.'
+      : 'En la fosa mineral, las nubes aportan el doble de energía.'
+  return path === 'light'
+    ? 'Recuperas energía más rápido en reposo.'
+    : 'El impulso se recarga más rápido.'
+}
+
+// A small specimen sketch for each step of the field guide.
+export function specimen(id: StageId) {
+  const i = stages.indexOf(id)
+  const amber = '#ffbf6a',
+    mint = '#81edd1',
+    violet = '#c4a6ff'
+  const ellipse = (w: number, h: number) =>
+    `<ellipse rx="${w}" ry="${h}" stroke="${mint}" stroke-dasharray="0.7 2.9" fill="#13505888" stroke-linecap="round" stroke-width="1.45"/>`
+  let body = i === 0 ? '' : ellipse(i < 2 ? 16 : 20, i < 2 ? 16 : 14)
+  if (i >= 2) body += '<path d="M-20 0C-25 0 -23 -6 -30 -3" stroke="#64bdb5" fill="none"/>'
+  if (i === 3)
+    body +=
+      '<circle cx="20" cy="-12" r="6" stroke="#ffa75d" stroke-dasharray="2 1.8" fill="#ffab5233"/>'
+  if (i >= 4)
+    body += '<ellipse rx="8" ry="6" fill="#8662ee55" stroke="#c8a6fa" stroke-dasharray=".6 1.2"/>'
+  if (i === 5)
+    body +=
+      '<path d="M-20 0C-27 3 -24 9 -33 8" stroke="#64bdb5" fill="none"/><ellipse cx="13" cy="2" rx="3" ry="5" fill="#8ad7ff7d"/>'
+  for (let j = 0; j < (i === 0 ? 29 : 22); j++) {
+    const a = j * 2.4 + i,
+      r = Math.sqrt((j + 1) / 30)
+    const x = Math.cos(a) * r * (i === 0 ? 24 : 16),
+      y = Math.sin(a) * r * (i === 0 ? 19 : 13)
+    const c = i >= 2 && r < 0.54 ? violet : j % 3 === 0 ? amber : mint
+    body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === 0 ? 1.42 : 0.86}" fill="${c}"/>`
+  }
+  return `<svg viewBox="-34 -25 68 50" aria-hidden="true"><g transform="rotate(-24)">${body}</g></svg>`
+}
+
+export function stagesPanel(session: Session, close: string) {
+  const run = session.campaign
+  const current = run.game.stage
+  const practice = isPractice(session)
+  const path = metabolism(run.game)
+  const rows = stages
+    .map((id) => {
+      const entry = guide[id]
+      const done =
+        run.history.some((mark) => mark.stage === id) ||
+        (current === id && (run.game.stage === '1D' ? run.game.world.adhesion : run.game.complete))
+      const active = id === current
+      const action = active ? 'campaign' : 'practice-' + id
+      const label = active ? 'Continuar' : 'Practicar'
+      return `<button data-act="${action}" class="chapter ${active ? 'current' : ''}">
+      ${specimen(id)}
+      <span class="chapter-copy"><strong><b>${id}</b> ${entry.name}${done ? ' ✓' : ''}</strong>
+      <span>${entry.goal}</span></span><span class="chapter-action">${label} →</span>
+    </button>`
+    })
+    .join('')
+  return `<div class="itinerary" role="group">
+    ${close}
+    <small>Evolution · ${practice ? 'Modo de práctica' : 'Campaña unicelular'}</small>
+    <h1 id="heading">Etapas del linaje</h1>
+    <p>${run.game.stage === '1D' && run.game.world.adhesion ? 'Campaña completada' : 'Tu campaña está en ' + current}${path ? ' · ' + routeName[path] : ''}. Practicar otra etapa conserva tu partida.</p>
+    <div class="chapters">${rows}</div>
+    ${session.legacy ? '<button class="legacy" data-act="legacy">Abrir partida anterior de la versión 0.2 →</button>' : ''}
+    </div>`
+}

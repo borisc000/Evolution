@@ -36,7 +36,8 @@ function eat(w: World, c: Cell, kind: 'food' | 'prey', index: number, fraction =
   p.remaining = residue < 0.02 ? 0 : residue
   const portion = available - p.remaining
   const gain = portion * (!big && c.trait === 'filter' ? 1.5 : 1)
-  c.energy = Math.min(100, c.energy + (big ? 9 : 3) * gain)
+  const mineral = w.metabolism === 'mineral' && c.x > HALF_WIDTH / 3
+  c.energy = Math.min(100, c.energy + (big ? 9 : mineral ? 6 : 3) * gain)
   const yieldFactor = c.trait === 'armor' ? 0.9 * portion : gain
   c.biomass = Math.min(100, c.biomass + (big ? 5 : 1.5) * yieldFactor)
   if (p.remaining > 0) return
@@ -149,7 +150,15 @@ export function swim(w: World, c: Cell, input: Input): void {
   c.y += c.vy * DT
   keepInside(c)
   const swimCost = 1.65 * (c.trait === 'speed' ? 1.2 : 1)
-  c.energy = Math.max(0, c.energy - DT * (moving ? swimCost : 1))
+  const harvestingLight =
+    w.metabolism === 'light' &&
+    !moving &&
+    !c.dash &&
+    !c.feeding &&
+    c.x <= HALF_WIDTH / 3 &&
+    Math.hypot(c.vx, c.vy) < 40
+  const cost = moving ? swimCost : harvestingLight ? -0.55 : 1
+  c.energy = Math.min(100, Math.max(0, c.energy - DT * cost))
   const sweep = c.r + (c.trait === 'filter' ? 28 : 0)
   for (let i = w.food.length - 1; i >= 0; i--) {
     const p = w.food[i]

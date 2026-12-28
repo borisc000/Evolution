@@ -29,8 +29,8 @@ const strands = Array.from({ length: 9 }, (_, i) => {
 
 const violet = ['#b6adf3dc', '#c6c2ffe2', '#aaa6eccc', '#b4adecce']
 
-// The nucleus is described by its folded chromatin alone. Each strand has
-// its own orbit and motion, interleaving the markers without a solid outline.
+// Keep the dotted envelope formed in 1C. It bends and rotates with the
+// chromatin, leaving the individual folded strands visible through it.
 function chromatin(c: Brush, m: Motion, scale: number) {
   const { t, seed } = m
   const angle = -0.15 + 0.17 * sin(0.78 * t) - m.bend * 0.14
@@ -39,6 +39,12 @@ function chromatin(c: Brush, m: Motion, scale: number) {
     ay = sin(angle) * scale * 1.31
   const bx = -sin(angle) * scale * aspect,
     by = cos(angle) * scale * aspect
+  c.fillStyle = '#bfa9ff97'
+  for (let i = 0; i < 94; ++i) {
+    const a = (tau * i) / 94 + t * 0.06
+    const r = 42 + 1.7 * sin(3 * a + t) + 1.25 * cos(5 * a + t * 0.55)
+    dot(c, r * (ax * cos(a) + bx * sin(a)), r * (ay * cos(a) + by * sin(a)), 0.65)
+  }
   for (let i = 0; i < strands.length; ++i) {
     const a = i * 2.4 + 0.21 * t + seed
     const phase = a * 2 + 0.64 * t
@@ -108,7 +114,26 @@ export function interior(c: Brush, membrane: Membrane, trait: Trait, m: Motion) 
   }
   c.save()
   c.translate(nx, ny)
-  chromatin(c, m, (speed ? 0.75 : 1) + 0.045 * sin(t * 1.66) - 0.04 * thrust)
+  chromatin(c, m, (speed ? 0.63 : 0.85) + 0.045 * sin(t * 1.66) - 0.04 * thrust)
   c.restore()
-  return { x: nx, y: ny }
+  // The endosymbiont is carried into the daughters. Drift in membrane
+  // coordinates keeps it clear of the pocket that opens during capture.
+  const anchor = membrane.at((speed ? 0.425 : 0.35) + 0.027 * sin(t * 0.72 + seed))
+  const symbiont = { x: anchor.x * 0.71, y: anchor.y * 0.71 }
+  c.save()
+  c.translate(symbiont.x, symbiont.y)
+  c.rotate(Math.atan2(anchor.nx, -anchor.ny) + 0.13 * sin(t))
+  if (speed) c.scale(0.72, 0.72)
+  c.beginPath()
+  c.ellipse(0, 0, 14, 8, 0, 0, tau)
+  c.fillStyle = '#103a60cf'
+  c.fill()
+  c.fillStyle = '#87cdffc7'
+  for (let i = 0; i < 32; ++i) {
+    const a = (tau * i) / 32
+    dot(c, 14 * cos(a), 8 * sin(a), 0.74)
+    dot(c, (i / 31 - 0.5) * 21, 3.4 * sin(i * 0.68 + 0.8 * t), 0.61)
+  }
+  c.restore()
+  return { nucleus: { x: nx, y: ny }, symbiont }
 }
