@@ -9,7 +9,9 @@ import {
   type Cell,
   type Vec,
 } from './world.ts'
-import { drift, emit, hunt, swim } from './motion.ts'
+import { drift } from './currents.ts'
+import { emit, hunt, swim } from './motion.ts'
+export { currentAt } from './currents.ts'
 export * from './world.ts'
 export { reach } from './motion.ts'
 
@@ -44,6 +46,7 @@ export function chooseDaughter(w: World, index: 0 | 1): void {
   w.events.length = 0
   w.player = w.daughters[index]
   w.family.push(w.daughters[1 - index])
+  for (const relative of w.family) relative.energyFlow = 0
   w.daughters = []
   w.divisions++
   if (w.divisions >= 2 && !w.adhesion) {
@@ -78,15 +81,8 @@ function steerFamily(w: World, c: Cell): Input {
 
   // Keep an attached pair together when one of them needs energy.
   const d = distance(w.player, c)
-  if (w.adhesion && w.player.energy > 0 && d < 420 && Math.abs(c.energy - w.player.energy) > 16) {
-    const donor = c.energy > w.player.energy ? c : w.player
-    const other = donor === c ? w.player : c
-    if (d <= 225) {
-      donor.energy -= 5 * DT
-      other.energy += 5 * DT
-    }
-    if (d >= 190)
-      return { x: w.player.x - c.x, y: w.player.y - c.y, aim: null, feed: false, dash: false }
+  if (w.adhesion && d >= 190 && d < 420 && Math.abs(c.energy - w.player.energy) > 16) {
+    return { x: w.player.x - c.x, y: w.player.y - c.y, aim: null, feed: false, dash: false }
   }
 
   let candidate: Vec = c
@@ -109,6 +105,24 @@ function steerFamily(w: World, c: Cell): Input {
   return { x: candidate.x - c.x, y: candidate.y - c.y, feed: true, aim: candidate, dash: false }
 }
 
+function shareEnergy(w: World): void {
+  // Evaluate every link against the same reserves, then apply their sum once.
+  // Limit total conductance even if a long-running lineage has many relatives.
+  const fraction = Math.min(0.2 * DT, 1 / (1 + w.family.length))
+  let received = 0
+  for (const relative of w.family) {
+    relative.energyFlow = 0
+    if (!w.adhesion || w.player.energy <= 0 || relative.energy <= 0) continue
+    if (distance(relative, w.player) > 225) continue
+    const gradient = relative.energy - w.player.energy
+    const transfer = Math.min(5 * DT, Math.max(-5 * DT, gradient * fraction))
+    relative.energy -= transfer
+    relative.energyFlow = transfer / DT
+    received += transfer
+  }
+  w.player.energy += received
+}
+
 function tick(w: World, input: Input): void {
   w.time += DT
   drift(w)
@@ -116,6 +130,7 @@ function tick(w: World, input: Input): void {
   for (const c of w.family) {
     if (c.energy > 0) swim(w, c, steerFamily(w, c))
   }
+  shareEnergy(w)
   const cells = [w.player, ...w.family]
   for (const h of w.hunters) hunt(w, h, cells)
 
@@ -138,6 +153,8 @@ function tick(w: World, input: Input): void {
     w.family.splice(w.family.indexOf(next), 1)
     // The new host spends reserves on recovery, leaving a final meal to earn.
     next.biomass = Math.min(95, next.biomass)
+    next.energyFlow = 0
+    for (const relative of w.family) relative.energyFlow = 0
     w.player = next
     w.player.hurt = 0
     w.player.grace = 2

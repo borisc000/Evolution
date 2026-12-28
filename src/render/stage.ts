@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { water, suspension } from './water.ts'
+import { water } from './water.ts'
+import { tracers } from './tracers.ts'
+import { annotate } from './annotations.ts'
 import { garden, actors } from './specimens.ts'
 import { nutrients } from './food.ts'
 import {
@@ -26,7 +28,7 @@ export function microscope(canvas: HTMLCanvasElement) {
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 150)
   camera.position.z = 70
   const backdrop = water(scene),
-    dust = suspension(scene),
+    flow = tracers(scene),
     flora = garden(scene)
   const food = nutrients(scene),
     drawActors = actors(scene)
@@ -43,7 +45,9 @@ export function microscope(canvas: HTMLCanvasElement) {
     scale = 1
   let x = 0,
     y = 0,
+    scope = 0,
     magnification = 1,
+    observationZoom = 1.34,
     zoom = 1,
     offset = 1,
     initial = true
@@ -51,8 +55,8 @@ export function microscope(canvas: HTMLCanvasElement) {
     bursts: Burst[] = []
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   function resize() {
-    width = innerWidth
-    height = innerHeight
+    width = canvas.clientWidth
+    height = canvas.clientHeight
     ratio = Math.min(devicePixelRatio, 1.65, Math.sqrt(3400000 / (width * height)))
     renderer.setPixelRatio(ratio * quality)
     renderer.setSize(width, height, false)
@@ -70,28 +74,27 @@ export function microscope(canvas: HTMLCanvasElement) {
       Math.abs(q.y - y) < (height * 0.5) / scale + 280
     )
   }
-  function mark(w: World) {
+  function mark(w: World, pose: Parameters<typeof annotate>[1], started: boolean) {
     ctx.clearRect(0, 0, width, height)
     const c = w.player,
       cx = X(c.x),
       cy = Y(c.y)
-    // A translucent flash and a brief trail make the dash and ingestion legible.
     for (const b of bursts) {
       const age = (time - b.start) / 0.7
       if (age >= 1) continue
+      const absorbing = b.color === '#ffd070'
       ctx.save()
-      ctx.globalAlpha = 0.79 * (1 - age)
-      ctx.strokeStyle = b.color
+      ctx.globalAlpha = 0.9 * (1 - age)
       ctx.fillStyle = b.color
-      const r = scale * b.size * (0.24 + age * 0.88)
-      ctx.beginPath()
-      ctx.arc(X(b.x), Y(b.y), r, 0, tau)
-      ctx.stroke()
-      for (let j = 0; j < 14; j++) {
-        const a = j * 2.4 + b.x
-        const d = r * (1.1 + 0.4 * Math.sin(17 * j))
+      const r = scale * b.size * (absorbing ? (1 - age) * 0.6 : age * 1.3)
+      const u = absorbing ? age * (2 - age) : 0
+      const bx = T.MathUtils.lerp(X(b.x), cx, u),
+        by = T.MathUtils.lerp(Y(b.y), cy, u)
+      for (let j = 0; j < (absorbing ? 50 : 72); j++) {
+        const a = j * 2.4 + b.x + age * Math.sin(j)
+        const d = r * (0.75 + 0.44 * Math.sin(17 * j))
         ctx.beginPath()
-        ctx.arc(X(b.x) + Math.cos(a) * d, Y(b.y) + Math.sin(a) * d, scale * (1.3 + (j % 2)), 0, tau)
+        ctx.arc(bx + Math.cos(a) * d, by + Math.sin(a) * d, scale * (0.68 + (j % 3) * 0.53), 0, tau)
         ctx.fill()
       }
       ctx.restore()
@@ -101,7 +104,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       if (!inFrame(h)) continue
       const d = Math.hypot(h.x - c.x, h.y - c.y)
       const danger = h.state === 'warn' || h.state === 'attack'
-      if (d < 560 && h.state !== 'recover') {
+      if ((danger || w.time >= 6) && d < 560 && h.state !== 'recover') {
         const a = Math.atan2(h.y - c.y, h.x - c.x)
         ctx.save()
         ctx.strokeStyle = danger ? '#ff5347' : '#ff8c79'
@@ -139,12 +142,20 @@ export function microscope(canvas: HTMLCanvasElement) {
       if (!inFrame(f)) continue
       if (w.adhesion && Math.hypot(f.x - c.x, f.y - c.y) < 225) {
         ctx.save()
-        ctx.lineWidth = 4
+        ctx.lineWidth = 1
         ctx.strokeStyle = '#86ffdf8c'
         ctx.beginPath()
         ctx.moveTo(cx, cy)
         ctx.lineTo(X(f.x), Y(f.y))
         ctx.stroke()
+        if (f.energyFlow) {
+          const t = reduced ? 0.5 : (time * 1.25) % 1
+          const d = f.energyFlow > 0 ? 1 - t : t
+          ctx.beginPath()
+          ctx.fillStyle = '#8affd4'
+          ctx.arc(cx + (X(f.x) - cx) * d, cy + (Y(f.y) - cy) * d, 3, 0, tau)
+          ctx.fill()
+        }
         ctx.restore()
       }
       ctx.fillStyle = '#b8f3ed'
@@ -159,18 +170,39 @@ export function microscope(canvas: HTMLCanvasElement) {
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, width, height)
     }
-    if (c.feeding) {
-      ctx.lineWidth = 4
-      ctx.strokeStyle = '#ffdf73'
-      ctx.beginPath()
-      ctx.arc(cx, cy, 135 * scale, -Math.PI / 2, tau * c.feeding - Math.PI / 2)
-      ctx.stroke()
+    const prey =
+      c.target === null
+        ? !started && !w.time
+          ? w.prey[0]
+          : null
+        : w.prey.find((p) => p.id === c.target)
+    if (prey && scope < 0.1) {
+      const a = Math.atan2(prey.y - c.y, prey.x - c.x)
+      const d = Math.hypot(prey.x - c.x, prey.y - c.y)
+      if (d > 147) {
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(a)
+        ctx.strokeStyle = '#f1fffee0'
+        ctx.lineWidth = 1.75
+        ctx.setLineDash([10, 9])
+        ctx.lineDashOffset = reduced ? 0 : -time * 10
+        ctx.beginPath()
+        ctx.moveTo(92 * scale, 0)
+        ctx.lineTo((d - prey.r * 1.45) * scale, 0)
+        ctx.stroke()
+        ctx.restore()
+      }
     }
+    annotate(ctx, pose, c.trait, cx, cy, scale, width, height, scope)
+    if (scope > 0.3 || c.feeding > 0 || !w.family.length) return
     const bob = reduced ? 0 : Math.sin(time * 3) * 3
     const top =
       cy -
       scale *
-        (c.trait === 'armor' || c.trait === 'filter' ? 163 : Math.abs(Math.sin(c.angle)) * 32 + 115) +
+        (c.trait === 'armor' || c.trait === 'filter'
+          ? 163
+          : Math.abs(Math.sin(c.angle)) * 32 + 130) +
       bob
     ctx.save()
     ctx.lineCap = 'round'
@@ -178,7 +210,7 @@ export function microscope(canvas: HTMLCanvasElement) {
     ctx.strokeStyle = '#effffc'
     ctx.shadowBlur = 9
     ctx.shadowColor = '#8cfde8'
-    ctx.lineWidth = 3
+    ctx.lineWidth = 2
     for (let i = 0; i < 2; i++) {
       const t = top - i * 9
       ctx.beginPath()
@@ -189,7 +221,7 @@ export function microscope(canvas: HTMLCanvasElement) {
     }
     ctx.restore()
   }
-  function render(w: World, dt: number, started: boolean) {
+  function render(w: World, dt: number, started: boolean, observing: boolean) {
     // Adapt only the pixel buffer on slower GPUs. World units, time and HUD stay independent.
     if (started && dt > 0) {
       frameTime += dt
@@ -210,23 +242,31 @@ export function microscope(canvas: HTMLCanvasElement) {
         frameTime = 0
       }
     }
-    time += dt
+    const elapsed = observing ? dt * 0.5 : dt
+    time += elapsed
     const damp = (target: number, current: number, k: number) =>
       T.MathUtils.lerp(current, target, 1 - Math.exp(-dt * k))
     offset = started ? damp(0, offset, 2.5) : 1
-    zoom = damp(magnification, zoom, 10)
-    scale = Math.min(height / 820, width / 1200) * zoom
+    scope = reduced ? Number(observing) : damp(Number(observing), scope, 9)
+    const vertical = Math.sin(w.player.angle) ** 6
+    zoom = damp(
+      T.MathUtils.lerp(magnification, observationZoom * (1 - 0.14 * vertical), scope),
+      zoom,
+      13,
+    )
+    scale = Math.min(height / 660, width / 890) * zoom
     const spanX = width / scale,
       spanY = height / scale
     const c = w.player
     const maxX = Math.max(0, HALF_WIDTH - spanX / 2 + 85)
     const maxY = Math.max(0, HALF_HEIGHT - spanY / 2 + 85)
+    const follow = 1 - scope
     const goalX = clamp(
-      c.x + offset * Math.min(140, spanX * 0.104) + (reduced ? 0 : c.vx * 0.12),
+      c.x + follow * (offset * Math.min(140, spanX * 0.104) + (reduced ? 0 : c.vx * 0.12)),
       -maxX,
       maxX,
     )
-    const goalY = clamp(c.y - 23 * offset + (reduced ? 0 : c.vy * 0.12), -maxY, maxY)
+    const goalY = clamp(c.y + follow * (-23 * offset + (reduced ? 0 : c.vy * 0.12)), -maxY, maxY)
     x = initial ? goalX : damp(goalX, x, 7)
     y = initial ? goalY : damp(goalY, y, 7)
     initial = false
@@ -238,20 +278,23 @@ export function microscope(canvas: HTMLCanvasElement) {
     camera.bottom = -spanY / 2
     camera.updateProjectionMatrix()
     backdrop(x, y, spanX, spanY, time)
-    flora(time, x, y)
-    dust(time, ratio * quality * scale, x, y)
+    flora(time, x, y, scope)
+    flow(w, elapsed, time, ratio * quality * scale, inFrame)
     food(w, time, ratio * quality * scale, inFrame)
-    drawActors(time, c, w.family.filter(inFrame), w.hunters.filter(inFrame))
+    const pose = drawActors(time, c, w.family.filter(inFrame), w.hunters.filter(inFrame), w.food)
     renderer.render(scene, camera)
-    mark(w)
+    mark(w, pose, started)
   }
   return {
     render,
-    zoomBy: (mult: number) => {
-      magnification = clamp(magnification * mult, 0.66, 1.64)
+    zoomBy: (mult: number, observing: boolean) => {
+      if (observing) observationZoom = clamp(observationZoom * mult, 0.9, 1.58)
+      else magnification = clamp(magnification * mult, 0.54, 1.42)
     },
     reset() {
       initial = true
+      scope = 0
+      observationZoom = 1.34
       bursts = []
       zoom = magnification = 1
     },

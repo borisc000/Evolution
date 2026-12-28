@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   createWorld,
+  currentAt,
   step,
   chooseTrait,
   chooseDaughter,
@@ -12,6 +13,7 @@ import {
   HALF_HEIGHT,
   FEED_TIME,
   WARNING_TIME,
+  LUNGE_RANGE,
   DASH_COOLDOWN,
   distance,
   type World,
@@ -141,6 +143,7 @@ test('hunter locks its attack line, can be dodged and deals damage once per lung
     w.hunters = [hunter]
     hunter.x = -400
     hunter.y = 0
+    hunter.angle = 0
     step(w, idle, FIXED_DT)
     assert.equal(hunter.state, 'warn')
     assert.equal(w.events[0].type, 'warn')
@@ -256,4 +259,143 @@ test('a successor has to finish growing even if a relative reached full biomass'
   step(w, idle, FIXED_DT)
   assert.equal(w.phase, 'playing')
   assert.equal(w.player.biomass, 95)
+})
+
+test('nutrients drift and exert local attraction or repulsion across grid boundaries', () => {
+  function sample(separation: number | null) {
+    const w = empty()
+    const grain = { id: 999, x: 790, y: 200, r: 8 }
+    w.food = [grain]
+    if (separation !== null) w.food.push({ ...grain, id: 998, x: grain.x + separation })
+    step(w, idle, FIXED_DT)
+    return grain.x
+  }
+  const isolated = sample(null)
+  assert.notEqual(isolated, 790)
+  assert.ok(sample(16) < isolated)
+  assert.ok(sample(95) > isolated)
+  assert.equal(sample(400), isolated)
+})
+
+test('the current is smooth and locally divergence-free, and accepts a reusable result vector', () => {
+  const t = 12
+  const p = { x: 765, y: -210 }
+  const flow = { x: 0, y: 0 }
+  assert.equal(currentAt(p, t, flow), flow)
+  assert.deepEqual(flow, currentAt(p, t))
+  const h = 0.01
+  const xChange = currentAt({ ...p, x: p.x + h }, t).x - currentAt({ ...p, x: p.x - h }, t).x
+  const yChange = currentAt({ ...p, y: p.y + h }, t).y - currentAt({ ...p, y: p.y - h }, t).y
+  approx((xChange + yChange) / (2 * h), 0)
+})
+
+test('suction draws a nearby grain into a capture and leaves distant grains alone', () => {
+  function capturePair(input: Input) {
+    const w = createWorld(43)
+    w.prey.length = 1
+    w.food = [
+      { id: 999, x: 150, y: 20, r: 9 },
+      { id: 998, x: 750, y: 20, r: 9 },
+    ]
+    const far = w.food[1]
+    step(w, input, FEED_TIME)
+    return { far, events: w.events.map((e) => e.type) }
+  }
+  const active = capturePair(feed)
+  const resting = capturePair(idle)
+  assert.deepEqual(active.far, resting.far)
+  assert.deepEqual(active.events, ['food', 'meal'])
+  assert.deepEqual(resting.events, [])
+})
+
+test('a turn retains momentum, including when a dash reverses direction', () => {
+  const w = empty()
+  step(w, swim, 1)
+  const start = w.player.angle
+  step(w, { ...swim, x: -1 }, FIXED_DT)
+  assert.ok(w.player.vx > 0)
+  step(w, { ...swim, x: -1, dash: true }, FIXED_DT)
+  assert.ok(w.player.vx < 0)
+  assert.ok(Math.abs(w.player.angle - start) < 0.3)
+})
+
+test('a hunter facing the wrong direction turns smoothly before locking its attack', () => {
+  const w = empty()
+  const hunter = createWorld(43).hunters[0]
+  w.hunters = [hunter]
+  hunter.x = -400
+  hunter.y = 0
+  hunter.angle = Math.PI
+  w.time = 7
+  for (let tick = 0; tick < 120 && hunter.state === 'roam'; tick++) {
+    const before = hunter.angle
+    step(w, idle, FIXED_DT)
+    assert.ok(Math.abs(before - hunter.angle) <= 4.5 * FIXED_DT + 1e-9)
+  }
+  assert.equal(hunter.state, 'warn')
+  const heading = hunter.angle
+  const start = { x: hunter.x, y: hunter.y }
+  step(w, idle, WARNING_TIME + 0.6)
+  assert.equal(hunter.state, 'recover')
+  assert.equal(hunter.angle, heading)
+  approx(distance(start, hunter), LUNGE_RANGE)
+})
+
+test('prey swims before capture and remains within reach in the opening encounter', () => {
+  const w = createWorld(43)
+  const p = w.prey[0]
+  const origin = { x: p.x, y: p.y }
+  step(w, idle, 1.5)
+  assert.ok(distance(p, origin) > 5)
+  step(w, feed, FEED_TIME)
+  assert.equal(w.meals, 1)
+})
+
+test('grazing a nutrient cloud then collecting its core pays one packet across a save', () => {
+  for (const trait of ['base', 'filter', 'armor'] as const) {
+    const w = empty(trait)
+    const filtered = trait === 'filter'
+    const calories = filtered ? 4.5 : 3
+    const growth = filtered ? 2.25 : trait === 'armor' ? 1.35 : 1.5
+    // A version 0.1 cloud has neither remaining mass nor momentum.
+    w.food = [{ id: 834, x: filtered ? 154 : 126, y: 0, r: 9 }]
+    step(w, idle, 0.3)
+    const remaining = w.food[0].remaining!
+    assert.ok(remaining > 0 && remaining < 1)
+    assert.equal(w.events.length, 0)
+    approx(w.player.energy + w.time - 78, calories * (1 - remaining))
+    approx(w.player.biomass - 18, growth * (1 - remaining))
+
+    const restored: World = JSON.parse(JSON.stringify(w))
+    restored.food[0].x = 0
+    step(restored, idle, FIXED_DT)
+    assert.notEqual(restored.food[0].id, 834)
+    assert.equal(restored.events.length, 1)
+    assert.equal(restored.events[0].type, 'food')
+    approx(restored.player.energy + restored.time - 78, calories)
+    approx(restored.player.biomass - 18, growth)
+  }
+})
+
+test('nearby relatives share in proportion to reserves, in either direction, conserving energy', () => {
+  const w = empty()
+  w.adhesion = true
+  w.player.energy = 40
+  const donor = { ...w.player, id: 912, x: -150, energy: 50 }
+  const recipient = { ...w.player, id: 913, x: 150, energy: 30 }
+  w.family = [donor, recipient]
+  step(w, idle, FIXED_DT)
+  approx(donor.energyFlow!, 2)
+  approx(recipient.energyFlow!, -2)
+  approx(w.player.energy, 40 - FIXED_DT)
+  approx(donor.energy + recipient.energy + w.player.energy, 120 - 3 * FIXED_DT)
+  donor.energy = 98
+  recipient.x = 500
+  step(w, idle, FIXED_DT)
+  approx(donor.energyFlow!, 5)
+  approx(recipient.energyFlow!, 0)
+  approx(w.player.energy, 40 - 2 * FIXED_DT + 5 * FIXED_DT)
+  w.adhesion = false
+  step(w, idle, FIXED_DT)
+  approx(donor.energyFlow!, 0)
 })

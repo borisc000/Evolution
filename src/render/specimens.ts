@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { drawSpecimen } from '../art/environment.ts'
 import { drawHunter } from '../art/hunter.ts'
+import { Cortex } from '../art/cortex.ts'
 import { drawCell } from '../art/cell.ts'
-import type { Cell, Hunter, Trait } from '../sim/world.ts'
+import type { Cell, Food, Hunter, Trait } from '../sim/world.ts'
 import { rng } from './water.ts'
 
 type Context = CanvasRenderingContext2D
@@ -37,6 +38,8 @@ export function garden(scene: T.Scene) {
     mesh: ReturnType<typeof plane>
     x: number
     y: number
+    angle: number
+    opacity: number
     spin: number
     depth: number
   }[] = []
@@ -58,34 +61,15 @@ export function garden(scene: T.Scene) {
       maps.set(key, (map = pic.map))
     }
     const mesh = plane(scene, map, size, size, depth > 0.09 ? -20 : -10)
-    mesh.material.opacity = opacity
-    mesh.rotation.z = -angle
-    specimens.push({ mesh, x, y, spin: rand() - 0.5, depth })
+    if (kind === 'filament') mesh.geometry = new T.PlaneGeometry(1, 1, 20, 1)
+    specimens.push({ mesh, x, y, angle, opacity, spin: rand() - 0.5, depth })
   }
-  // Open hunting lane through the centre. Distant flora recede with parallax.
-  place('colony', -543, -261, 506, -0.3, 0.63, 0.15)
-  place('colony', -520, 404, 550, 0.1, 0.78, 0.18)
-  place('colony', 753, 328, 556, 0.5, 0.87, 0.13)
-  place('colony', 80, -626, 620, 0, 0.35, 0.12)
-  place('filament', -210, -367, 453, -0.44, 0.91, 0.024)
-  place('filament', -144, -421, 350, 0.34, 0.82, 0.04)
-  place('filament', -591, -180, 298, 1.13, 0.97, 0.04)
-  place('algae', -301, -212, 68, 0.3, 0.95)
-  place('algae', -453, -198, 39, 0.3, 0.9)
-  place('algae', -292, -320, 42, 0, 0.83)
-  place('algae', -534, 259, 67, 0.3, 0.8)
-  place('diatom', 696, 299, 296, -0.78, 0.99, 0.02)
-  place('diatom', 790, 288, 232, -0.19, 0.9, 0.016)
-  place('disc', 843, -47, 203, 1, 0.93, 0.05)
-  place('disc', -558, 375, 214, 1, 0.47, 0.06)
-  place('diatom', -492, 321, 188, 0.64, 0.84, 0.01)
-  place('algae', 761, 226, 51, 0, 0.96)
-  place('algae', 805, 180, 43, 0.4, 0.86)
-  place('algae', 665, 384, 57, 0, 0.66)
+  // Keep a clear microscope slide in the opening habitat. The other
+  // regions introduce filaments, colonies and mineral skeletons.
   for (let i = 0; i < 330; i++) {
     const x = (rand() - 0.5) * 6200,
       y = (rand() - 0.5) * 3350
-    if (x > -790 && x < 1030 && Math.abs(y) < 520) continue
+    if (Math.abs(x) < 950) continue
     const bg = rand() < 0.25
     const kind: Specimen = bg
       ? 'colony'
@@ -93,13 +77,9 @@ export function garden(scene: T.Scene) {
         ? rand() < 0.56
           ? 'filament'
           : 'algae'
-        : x > 900
-          ? rand() < 0.54
-            ? 'disc'
-            : 'diatom'
-          : rand() < 0.5
-            ? 'diatom'
-            : 'algae'
+        : rand() < 0.54
+          ? 'disc'
+          : 'diatom'
     place(
       kind,
       x,
@@ -110,14 +90,25 @@ export function garden(scene: T.Scene) {
       bg ? 0.15 : 0.02 + rand() * 0.05,
     )
   }
-  return (time: number, x: number, y: number) => {
-    specimens.forEach((s) => {
-      s.mesh.position.set(
-        s.x + x * s.depth,
-        -s.y - y * s.depth + Math.sin(time * 0.41 + s.spin * 20) * 4,
+  return (time: number, x: number, y: number, scope: number) => {
+    for (const s of specimens) {
+      const phase = time * (0.37 + s.spin * 0.28) + s.spin * 32
+      const { mesh } = s
+      mesh.material.opacity = s.opacity * (0.8 - scope * 0.5)
+      mesh.position.set(
+        s.x + x * s.depth + Math.cos(phase) * 15,
+        -s.y - y * s.depth + Math.sin(phase * 1.4) * 12,
         0,
       )
-    })
+      mesh.rotation.z = -s.angle + Math.sin(phase * 0.82) * 0.12
+      if (mesh.geometry === quad || Math.abs(s.x - x) > 1800 || Math.abs(s.y - y) > 1050) continue
+      // Flex the two sides of the filament together along its length.
+      const p = mesh.geometry.attributes.position
+      const uv = mesh.geometry.attributes.uv
+      for (let i = 0; i < p.count; i++)
+        p.setY(i, uv.getY(i) - 0.5 + 0.036 * Math.sin(uv.getX(i) * 7 + phase * 2.4))
+      p.needsUpdate = true
+    }
   }
 }
 
@@ -127,6 +118,36 @@ class LivingLayer {
   ctx: Context
   mesh: ReturnType<typeof plane>
   lastFrame = -1
+  id = -1
+  cortex = new Cortex()
+  anger = 0
+  private lastAngle = 0
+  private lastTime = 0
+  private bend = 0
+  private flex = 0
+
+  // Delayed tissue response to angular velocity. Unwrap at ±π and never
+  // transfer strain when a pooled layer starts tracking a different organism.
+  turn(id: number, angle: number, time: number, anger = 0) {
+    const dt = time - this.lastTime
+    if (this.id !== id || dt > 0.25) {
+      this.bend = this.flex = 0
+      this.cortex = new Cortex()
+      this.anger = anger
+      this.lastFrame = -1
+      this.id = id
+    } else if (dt > 0) {
+      this.anger = T.MathUtils.damp(this.anger, anger, 18, dt)
+      const da = angle - this.lastAngle
+      const omega = Math.atan2(Math.sin(da), Math.cos(da)) / dt
+      this.bend = T.MathUtils.damp(this.bend, Math.tanh(omega / 3.2), 13, dt)
+      this.flex = T.MathUtils.damp(this.flex, this.bend, 9, dt)
+    }
+    this.lastAngle = angle
+    this.lastTime = time
+    return this.flex
+  }
+
   constructor(
     scene: T.Scene,
     readonly width: number,
@@ -158,38 +179,63 @@ export function actors(scene: T.Scene) {
   const kin: LivingLayer[] = [],
     enemies: LivingLayer[] = []
   let lastTrait: Trait = 'base'
-  function showCell(c: Cell, time: number, layer: LivingLayer, hero: boolean) {
-    const a = c.angle
-    const k = (c.r / 100) * (hero ? 1.31 : 1.01)
+  let landmarks: ReturnType<typeof drawCell>
+  function showCell(
+    c: Cell,
+    time: number,
+    layer: LivingLayer,
+    hero: boolean,
+    food: Food[],
+    hunters: Hunter[],
+  ) {
+    const speed = Math.min(1, Math.hypot(c.vx, c.vy) / 210)
+    const a = c.angle + (1 - speed) * (1 - c.feeding) * Math.sin(time * 1.36 + c.id) * 0.065
+    const k = (c.r / 100) * (hero ? 1.35 : 1.01) * (0.98 + c.biomass * 0.0011)
+    const turn = layer.turn(c.id, a, time)
     if (hero && lastTrait !== c.trait) {
       layer.lastFrame = -1
       lastTrait = c.trait
     }
-    layer.update(time, hero ? 48 : 22, (ctx) => {
+    layer.update(time, hero ? 64 : 25, (ctx) => {
       ctx.translate(54, 0)
-      drawCell(ctx, time, c.trait, c.feeding, Math.min(1, Math.hypot(c.vx, c.vy) / 210), c.id)
+      layer.cortex.advance(time - layer.lastFrame, c, a, food, hunters)
+      const anchors = drawCell(ctx, time, c.trait, c.feeding, speed, c.id, {
+        turn,
+        pressure: layer.cortex.offset,
+        boost: Math.min(1, c.dash * 10),
+        impact: T.MathUtils.smoothstep(c.hurt, 1, 1.55),
+      })
+      if (hero) landmarks = anchors
     })
     layer.mesh.scale.set(layer.width * k, layer.height * k, 1)
     layer.mesh.position.set(c.x - 54 * k * Math.cos(a), -c.y + 54 * k * Math.sin(a), 0)
     layer.mesh.rotation.z = -a
-    layer.mesh.material.opacity = c.hurt > 0 ? 0.7 + 0.25 * Math.cos(c.hurt * 27) : 1
+    layer.mesh.material.opacity = c.hurt > 0 ? 0.84 + 0.14 * Math.cos(c.hurt * 19) : 1
+    return { angle: a, scale: k, landmarks }
   }
-  return (time: number, cell: Cell, family: Cell[], hunters: Hunter[]) => {
+  return (time: number, cell: Cell, family: Cell[], hunters: Hunter[], food: Food[]) => {
     kin.forEach((l) => (l.mesh.visible = false))
     enemies.forEach((l) => (l.mesh.visible = false))
-    showCell(cell, time, player, true)
+    const pose = showCell(cell, time, player, true, food, hunters)
     family.forEach((p, i) =>
-      showCell(p, time, (kin[i] ??= new LivingLayer(scene, 460, 348, 1, 6)), false),
+      showCell(p, time, (kin[i] ??= new LivingLayer(scene, 460, 348, 1, 6)), false, food, hunters),
     )
     hunters.forEach((h, i) => {
       const layer = (enemies[i] ??= new LivingLayer(scene, 442, 230, 2, 7))
-      layer.update(time, 32, (ctx) =>
-        drawHunter(ctx, time + i, h.state === 'warn' || h.state === 'attack' ? 1 : 0),
+      const resting = h.state === 'roam' || h.state === 'recover'
+      const a = h.angle + (resting ? 0.06 * Math.sin(time * 1.7 + h.id) : 0)
+      const turn = layer.turn(
+        h.id,
+        a,
+        time,
+        h.state === 'attack' ? 1 : h.state === 'warn' ? 0.55 : 0,
       )
-      const k = (h.r / 95) * 1.29
+      layer.update(time, 45, (ctx) => drawHunter(ctx, time + h.id * 0.19, layer.anger, turn))
+      const k = (h.r / 95) * 1.24
       layer.mesh.scale.set(layer.width * k, layer.height * k, 1)
       layer.mesh.position.set(h.x, -h.y, 0)
-      layer.mesh.rotation.z = -h.angle
+      layer.mesh.rotation.z = -a
     })
+    return pose
   }
 }

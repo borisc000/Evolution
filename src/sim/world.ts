@@ -20,15 +20,22 @@ export interface Input extends Vec {
 export interface Food extends Vec {
   id: number
   r: number
+  // Unabsorbed fraction of a nutrient cloud. Missing means a full cloud.
+  remaining?: number
+  // Older snapshots lack momentum. On their first tick they start at rest.
+  vx?: number
+  vy?: number
 }
 export interface Prey extends Food {
   angle: number
+  spin?: number
 }
-export interface Cell extends Food {
-  angle: number
+export interface Cell extends Prey {
   vx: number
   vy: number
   energy: number
+  // Units per second exchanged with the player. Positive means this cell donates.
+  energyFlow?: number
   biomass: number
   generation: number
   trait: Trait
@@ -39,8 +46,7 @@ export interface Cell extends Food {
   hurt: number
   grace: number
 }
-export interface Hunter extends Food {
-  angle: number
+export interface Hunter extends Prey {
   state: 'roam' | 'warn' | 'attack' | 'recover'
   timer: number
 }
@@ -103,7 +109,7 @@ export function newCell(id: number, pos: Vec, trait: Trait, generation: number):
     x: pos.x,
     y: pos.y,
     r: 100,
-    angle: -0.21,
+    angle: -0.34,
     vx: 0,
     vy: 0,
     energy: 78,
@@ -159,26 +165,26 @@ export function createWorld(seed: number): World {
     adhesion: false,
   }
   const prey = [
-    [165, -34, 23],
+    [170, -58, 25],
     [-405, 172, 27],
     [-552, -272, 24],
-    [540, 285, 27],
+    [385, 135, 30],
   ]
   for (const [x, y, r] of prey) {
     w.prey.push({ id: w.nextId++, x, y, r, angle: random(w) * Math.PI * 2 })
   }
   const trail = [
-    [217, 32],
-    [273, 86],
-    [338, 114],
-    [416, 119],
-    [495, 94],
-    [572, 53],
-    [652, 2],
-    [-172, -184],
-    [-257, -211],
-    [-476, -151],
-    [-138, 285],
+    [231, -95],
+    [289, -132],
+    [322, -101],
+    [352, -150],
+    [376, -139],
+    [411, -173],
+    [432, -148],
+    [-198, -257],
+    [-270, -275],
+    [-368, -191],
+    [-300, 189],
     [226, 362],
     [-650, 121],
   ]
@@ -192,7 +198,7 @@ export function createWorld(seed: number): World {
     for (let i = 0; i < nutrients; i++) replenish(w, 'food', zone, true)
     for (let i = 0; i < meals; i++) replenish(w, 'prey', zone, true)
   }
-  spawnHunter(w, 460, -235, 2.65)
+  spawnHunter(w, 751, -328, 2.65)
   spawnHunter(w, -1400, 480, 1.1)
   spawnHunter(w, -625, -915, -0.9)
   spawnHunter(w, 1040, 860, -1.9)

@@ -1,5 +1,6 @@
 import { drawCell } from '../art/cell.ts'
 import {
+  reach,
   habitatAt,
   DASH_COOLDOWN,
   HALF_WIDTH,
@@ -10,9 +11,10 @@ import {
 } from '../sim/index.ts'
 
 export type Page = World['phase'] | 'pause' | 'help' | 'science' | 'confirm'
-import cellIcon from './cell.svg?inline'
 import { traits, alternatives } from './variants.ts'
 const paths = {
+  microscope:
+    '<path d="m10 3 4 2-4 8-4-2zM7 12l-1 2m6-11 1-2M14 8a6.5 6.5 0 0 1 0 13H5m0-4h9m-6 0v4"/><circle cx="14" cy="8" r="1.6"/>',
   pause: '<path stroke-width="3.4" d="M8 5v14M16 5v14"/>',
   help: '<path d="M8 8a4 4 0 1 1 6 3.5c-1.4.8-2 1.2-2 3M12 19h.01" stroke-width="2.5"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6M19 5a10 10 0 0 1 0 14"/>',
@@ -29,7 +31,8 @@ const num = (n: number) => String(n).padStart(2, '0')
 const close = control('return', 'Volver · Esc', icon('close'))
 const button = (key: string, text: string, primary = false) =>
   `<button class="row ${primary ? 'primary' : ''}" data-act="${key}">${text}</button>`
-const entry = (k: string, v: string) => `<div class="data"><span>${k}</span><strong>${v}</strong></div>`
+const entry = (k: string, v: string) =>
+  `<div class="data"><span>${k}</span><strong>${v}</strong></div>`
 
 function panel(w: World, page: Page) {
   const c = w.player
@@ -70,7 +73,7 @@ function panel(w: World, page: Page) {
       <canvas id="map" width="1050" height="490"></canvas>
       <div class="legend"><span>Tú</span><span>Linaje</span><span>Presas</span><span>Cazadores</span></div>
       <div class="readings">
-        <div>${entry('Célula', traits[c.trait][0])}${entry('Energía', Math.ceil(c.energy) + ' / 100')}${entry('Biomasa', Math.floor(c.biomass) + ' / 100')}</div>
+        <div>${entry('Célula', traits[c.trait][0])}${entry('Energía', Math.floor(c.energy) + ' / 100')}${entry('Biomasa', Math.floor(c.biomass) + ' / 100')}</div>
         <div>${entry('Generación', num(c.generation))}${entry('Capturas', String(w.meals))}${entry('Divisiones', String(w.divisions))}</div>
       </div>
       <div class="data objective"><span>Objetivo</span><strong>${w.adhesion ? 'Comparte energía con tu linaje' : w.divisions === 0 ? 'Alcanza 100 de biomasa' : 'Completa la segunda división'}</strong></div><p class="lineage">${relatives.length ? 'Familia activa · ' + relatives.map((f) => traits[f.trait][0] + ' G' + num(f.generation)).join(' · ') : 'Aún no hay otras células de tu linaje en la laguna.'}</p>
@@ -79,8 +82,8 @@ function panel(w: World, page: Page) {
     case 'help':
       return `<section>${close}${title('Etapa 01 · Unicelular', 'Cómo jugar')}
       <p>Llena la biomasa para dividirte. Completa dos divisiones para que tu familia pueda compartir energía.</p>
-      ${entry('Nadar', 'WASD o flechas') + entry('Engullir una presa', 'Mantén clic o E') + entry('Impulso para esquivar', 'Espacio') + entry('Acercar o alejar', 'Rueda') + entry('Mapa y linaje', 'Tab') + entry('Pausar', 'Esc')}
-      <p>Los puntos dorados se absorben al tocarlos. Para comer una esfera grande, mantente cerca hasta cerrar el círculo. Si ves una línea roja, esquiva de lado.</p>
+      ${entry('Nadar', 'WASD o flechas') + entry('Engullir una presa', 'Mantén clic o E') + entry('Impulso para esquivar', 'Espacio') + entry('Acercar o alejar', 'Rueda') + entry('Microscopio a media velocidad', 'V') + entry('Mapa y linaje', 'Tab') + entry('Pausar', 'Esc')}
+      <p>Atraviesa las nubes ámbar para absorberlas. Para comer una célula azul, mantén E hasta llenar la barra de captura. Si ves una línea roja, esquiva de lado.</p>
       ${button('return', 'Entendido', true)}</section>`
     case 'pause':
       return `<section>${close}${title('Evolution · ' + habitatAt(c), 'En pausa')}
@@ -139,7 +142,7 @@ function map(w: World, canvas: HTMLCanvasElement) {
     ctx.fill()
   }
   w.food.forEach((p) => dot(p, '#f9c964a3', 2))
-  w.prey.forEach((p) => dot(p, '#ffd77b', 5))
+  w.prey.forEach((p) => dot(p, '#70cbea', 5))
   w.hunters.forEach((p) => dot(p, '#ff685c', 10))
   w.family.forEach((p) => dot(p, '#c9a3ff', 11))
   dot(w.player, '#9fffdf50', 26)
@@ -151,18 +154,33 @@ export function interfaceLayer(action: (key: string) => void) {
   const hud = document.getElementById('hud')!,
     modal = document.getElementById('modal')!
   const message = document.getElementById('message')!
-  hud.innerHTML = `<aside class="lifeline">
-      <div id="generation"><img src="${cellIcon}" alt=""><b>GEN. <span id="gen">01</span></b></div>
-      <div class="metric">Energía <div class="meter" role="meter" aria-label="Energía"><i id="energy"></i></div></div>
-      <div class="metric matter">Biomasa <div class="meter" role="meter" aria-label="Biomasa"><i id="mass"></i></div></div>
+  hud.innerHTML = `<div class="field-title">Vista celular</div>
+    <aside class="lifeline">
+      <header>Célula seguida</header>
+      <div id="generation"><span id="morph">Generalista</span> <span>Gen. <b id="gen">01</b></span></div>
+      <div class="metric">Energía disponible <div class="meter" role="meter" aria-label="Energía"><i id="energy"></i></div><span id="energyValue"></span></div>
+      <div class="metric matter">Biomasa <div class="meter" role="meter" aria-label="Biomasa"><i id="mass"></i></div><span id="massValue"></span></div>
+      <div id="activity">
+        <header id="state">Presa al alcance</header>
+        <div id="note">Mantén E para engullir a la presa azul.</div>
+        <div id="rate"></div>
+        <div id="capture"><i></i></div>
+      </div>
+      <footer>
+        <button data-act="observe" aria-pressed="false" title="Observar la célula a media velocidad · V">${icon('microscope')}<span>Microscopio</span><kbd>V</kbd></button>
+        <button id="location" data-act="science" title="Mapa y linaje · Tab">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>
+        <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause'))}</nav>
+      </footer>
     </aside>
-    <nav>${control('sound', 'Silenciar · M', icon('sound')) + control('help', 'Cómo jugar · H', icon('help')) + control('pause', 'Pausa · Esc', icon('pause'))}</nav>
     <div class="controls">
       <span><kbd>WASD</kbd> Nadar</span>
-      <span id="feed"><kbd>E</kbd> Mantén para engullir</span>
-      <span><kbd id="boost">ESPACIO</kbd> Impulso</span>
-    </div>
-    <button id="location" data-act="science" title="Mapa y linaje · Tab">${icon('compass')}<span>Laguna cálida</span><kbd>TAB</kbd></button>`
+      <span id="feed"><kbd>E</kbd> Engullir</span>
+      <span><kbd id="boost">Espacio</kbd> Impulso</span>
+      <span><kbd>Rueda</kbd> Zoom</span>
+    </div>`
+  const state = document.getElementById('state')!
+  const note = document.getElementById('note')!
+  const capture = hud.querySelector<HTMLElement>('#capture i')!
   const gen = document.getElementById('gen')!,
     energy = document.getElementById('energy')!,
     mass = document.getElementById('mass')!
@@ -170,6 +188,9 @@ export function interfaceLayer(action: (key: string) => void) {
     feeding = document.getElementById('feed')!
   const region = hud.querySelector('#location span')!
   const sound = hud.querySelector<HTMLButtonElement>('[data-act="sound"]')!
+  const observer = hud.querySelector<HTMLButtonElement>('[data-act="observe"]')!
+  const morph = document.getElementById('morph')!
+  const rate = document.getElementById('rate')!
   let timeout = 0,
     last = 0,
     choices: HTMLCanvasElement[] = []
@@ -222,12 +243,21 @@ export function interfaceLayer(action: (key: string) => void) {
   const meter = (el: HTMLElement, value: number) => {
     const pct = Math.floor(value)
     if (el.parentElement!.getAttribute('aria-valuenow') === String(pct)) return
+    el.parentElement!.nextElementSibling!.textContent = String(pct)
     el.style.transform = 'scaleX(' + pct / 100 + ')'
     el.parentElement!.setAttribute('aria-valuenow', String(pct))
   }
   return {
     say,
     animate: paint,
+    observe(on: boolean) {
+      hud.classList.toggle('observing', on)
+      observer.setAttribute('aria-pressed', String(on))
+      observer.title = on
+        ? 'Volver al juego a velocidad normal · V'
+        : 'Observar la célula a media velocidad · V'
+      observer.querySelector('span')!.textContent = on ? 'Microscopio · 0,5×' : 'Microscopio'
+    },
     sound(on: boolean) {
       sound.innerHTML = icon(on ? 'sound' : 'silent')
       sound.title = on ? 'Silenciar · M' : 'Activar sonido · M'
@@ -253,6 +283,43 @@ export function interfaceLayer(action: (key: string) => void) {
     update(w: World, started: boolean, feed: boolean) {
       const c = w.player,
         biome = habitatAt(c)
+      if (hud.classList.contains('observing')) {
+        const speed =
+          (Math.hypot(c.vx, c.vy) / (2 * c.r)).toFixed(1).replace('.', ',') + ' diámetros/s'
+        if (rate.textContent !== speed) rate.textContent = speed
+      }
+      const name = traits[c.trait][0]
+      if (morph.textContent !== name) morph.textContent = name
+      const nearby = w.prey.some(
+        (p) =>
+          Math.hypot(p.x - c.x, p.y - c.y) <= reach(c) + p.r &&
+          !w.family.some((f) => f.target === p.id),
+      )
+      const threat = w.hunters.some(
+        (h) =>
+          (h.state === 'warn' || h.state === 'attack') && Math.hypot(h.x - c.x, h.y - c.y) < 700,
+      )
+      const [title, line] = threat
+        ? ['Peligro', 'Usa Espacio para esquivar la embestida.']
+        : c.feeding
+          ? ['Fagocitosis', 'Mantén E o el clic hasta completar la captura.']
+          : nearby
+            ? ['Presa al alcance', 'Mantén E para engullir a la presa azul.']
+            : c.energy < 30
+              ? ['Energía baja', 'Busca una nube ámbar para recuperar energía.']
+              : w.adhesion
+                ? ['Adhesión', 'Acércate a tu linaje para intercambiar energía.']
+                : [
+                    'División celular',
+                    'Absorbe las partículas ámbar hasta llegar a 100 de biomasa.',
+                  ]
+      if (state.textContent !== title) {
+        state.textContent = title
+        note.textContent = line
+        state.classList.toggle('warning', threat)
+      }
+      capture.parentElement!.hidden = !c.feeding
+      capture.style.transform = 'scaleX(' + c.feeding + ')'
       const generation = num(c.generation)
       if (gen.textContent !== generation) gen.textContent = generation
       meter(energy, c.energy)
@@ -265,7 +332,7 @@ export function interfaceLayer(action: (key: string) => void) {
       boost.style.setProperty('--charge', (1 - c.cooldown / DASH_COOLDOWN) * 100 + '%')
       boost.classList.toggle('charging', c.cooldown > 0)
       feeding.classList.toggle('on', feed)
-      if (!started) feeding.title = 'Mantén E o el clic junto a la esfera dorada'
+      if (!started) feeding.title = 'Mantén E o el clic junto a la célula azul'
     },
   }
 }

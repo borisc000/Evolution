@@ -17,49 +17,29 @@ import {
   type Input,
   type EventType,
 } from './world.ts'
+import { currentAt, heading, steer } from './currents.ts'
 
 export function emit(w: World, type: EventType, p: Vec): void {
   w.events.push({ type, x: p.x, y: p.y })
-}
-
-function heading(a: Vec, b: Vec): number {
-  return Math.atan2(b.y - a.y, b.x - a.x)
-}
-
-function turn(from: number, to: number, max: number): number {
-  const delta = Math.atan2(Math.sin(to - from), Math.cos(to - from))
-  return from + Math.min(max, Math.max(-max, delta))
-}
-
-function advance(p: Food, angle: number, speed: number): void {
-  p.x += Math.cos(angle) * speed * DT
-  p.y += Math.sin(angle) * speed * DT
-  keepInside(p)
 }
 
 function nearEdge(p: Food): boolean {
   return Math.abs(p.x) > HALF_WIDTH - p.r - 65 || Math.abs(p.y) > HALF_HEIGHT - p.r - 65
 }
 
-const center = { x: 0, y: 0 }
-
-export function drift(w: World): void {
-  for (const p of w.prey) {
-    if (nearEdge(p)) p.angle = turn(p.angle, heading(p, center), 2.5 * DT)
-    else p.angle += Math.sin(w.time * 1.4 + p.id) * DT * 0.65
-    if (p.id !== w.player.target && !w.family.some((c) => c.target === p.id)) {
-      advance(p, p.angle, 15 + (p.id % 17))
-    }
-  }
-}
-
-function eat(w: World, c: Cell, kind: 'food' | 'prey', index: number): void {
+function eat(w: World, c: Cell, kind: 'food' | 'prey', index: number, fraction = 1): void {
   const p = w[kind][index]
   const big = kind === 'prey'
-  const gain = !big && c.trait === 'filter' ? 1.5 : 1
+  const available = p.remaining ?? 1
+  const residue = available * (1 - fraction)
+  // Count the final trace as part of this bite, and only respawn once.
+  p.remaining = residue < 0.02 ? 0 : residue
+  const portion = available - p.remaining
+  const gain = portion * (!big && c.trait === 'filter' ? 1.5 : 1)
   c.energy = Math.min(100, c.energy + (big ? 9 : 3) * gain)
-  const yieldFactor = c.trait === 'armor' ? 0.9 : gain
+  const yieldFactor = c.trait === 'armor' ? 0.9 * portion : gain
   c.biomass = Math.min(100, c.biomass + (big ? 5 : 1.5) * yieldFactor)
+  if (p.remaining > 0) return
   if (c === w.player) {
     if (big) w.meals++
     emit(w, big ? 'meal' : 'food', p)
@@ -87,7 +67,8 @@ function capture(w: World, c: Cell, aim: Vec | null): void {
     for (let j = 0; j < w.prey.length; j++) {
       const p = w.prey[j]
       // A single prey cannot be digested by several relatives at once.
-      if (p.id === w.player.target || w.family.some((relative) => relative.target === p.id)) continue
+      if (p.id === w.player.target || w.family.some((relative) => relative.target === p.id))
+        continue
       const d = distance(p, c)
       if (d > reach(c) + p.r) continue
       // Aim within a 90° cone; otherwise take the nearest reachable prey (also E).
@@ -106,12 +87,21 @@ function capture(w: World, c: Cell, aim: Vec | null): void {
     release(c)
     return
   }
-  c.angle = turn(c.angle, heading(c, p), 14 * DT)
+  steer(c, heading(c, p), 8)
   c.feeding = Math.min(1, c.feeding + DT / FEED_TIME)
-  const inward = Math.min(1, DT * (0.65 + 2 * c.feeding))
-  // Pull the prey into the leading edge, avoiding a sudden turn as it crosses the centre.
-  p.x += (c.x + Math.cos(c.angle) * 37 - p.x) * inward
-  p.y += (c.y + Math.sin(c.angle) * 37 - p.y) * inward
+  // Accelerate into the membrane along a slight spiral. Retain this velocity
+  // on release, so an aborted capture doesn't instantly reverse the prey.
+  const dx = c.x + Math.cos(c.angle) * 46 - p.x
+  const dy = c.y + Math.sin(c.angle) * 46 - p.y
+  const pull = 0.85 + 2.5 * c.feeding
+  const curl = (p.id % 2 ? 1 : -1) * (1 - c.feeding) * 0.52
+  const vx = p.vx ?? 0
+  const vy = p.vy ?? 0
+  p.vx = vx + (dx * pull - dy * curl - vx) * 10 * DT
+  p.vy = vy + (dy * pull + dx * curl - vy) * 10 * DT
+  p.x += p.vx * DT
+  p.y += p.vy * DT
+  keepInside(p)
   if (c.feeding >= 1 - 1e-9) {
     eat(w, c, 'prey', i)
     release(c)
@@ -124,12 +114,18 @@ export function swim(w: World, c: Cell, input: Input): void {
   c.dash = countdown(c.dash)
   c.cooldown = countdown(c.cooldown)
   const moving = input.x !== 0 || input.y !== 0
-  const direction = moving ? Math.atan2(input.y, input.x) : input.aim ? heading(c, input.aim) : c.angle
+  const direction = moving
+    ? Math.atan2(input.y, input.x)
+    : input.aim
+      ? heading(c, input.aim)
+      : c.angle
   if (input.dash && c.cooldown === 0 && c.energy > 4) {
     c.dash = 0.22
     c.cooldown = DASH_COOLDOWN
     c.energy -= 4
-    c.angle = direction
+    // The impulse responds to input immediately. The body turns into the wake.
+    c.vx = Math.cos(direction) * 830
+    c.vy = Math.sin(direction) * 830
     release(c)
     emit(w, 'dash', c)
   }
@@ -137,15 +133,17 @@ export function swim(w: World, c: Cell, input: Input): void {
   else release(c)
 
   if (c.dash) {
-    c.vx = Math.cos(c.angle) * 830
-    c.vy = Math.sin(c.angle) * 830
+    steer(c, Math.atan2(c.vy, c.vx), 14)
+    c.vx *= 1 - 0.95 * DT
+    c.vy *= 1 - 0.95 * DT
   } else {
     const speedFactor = c.trait === 'speed' ? 1.3 : c.trait === 'filter' ? 0.88 : 1
     const maxSpeed = 205 * speedFactor * (c.feeding > 0 ? 0.25 : 1)
-    const speed = moving ? maxSpeed : 0
-    c.vx += (speed * Math.cos(direction) - c.vx) * 8 * DT
-    c.vy += (speed * Math.sin(direction) - c.vy) * 8 * DT
-    if (!c.feeding) c.angle = turn(c.angle, direction, DT * 9)
+    const stroke = w.time * 9 + c.id
+    const speed = moving ? maxSpeed * (1 + 0.075 * Math.sin(stroke)) : 0
+    c.vx += (speed * Math.cos(direction) - c.vx) * 6.2 * DT
+    c.vy += (speed * Math.sin(direction) - c.vy) * 6.2 * DT
+    if (!c.feeding) steer(c, direction + (moving ? 0.055 * Math.sin(stroke) : 0), 8)
   }
   c.x += c.vx * DT
   c.y += c.vy * DT
@@ -155,7 +153,28 @@ export function swim(w: World, c: Cell, input: Input): void {
   const sweep = c.r + (c.trait === 'filter' ? 28 : 0)
   for (let i = w.food.length - 1; i >= 0; i--) {
     const p = w.food[i]
-    if (Math.abs(c.x - p.x) < sweep + p.r && distance(c, p) < sweep + p.r) eat(w, c, 'food', i)
+    const radius = sweep + (c.feeding ? 145 : 72)
+    if (Math.abs(c.x - p.x) > radius) continue
+    const d = distance(c, p)
+    // A grazing membrane absorbs only the overlapping fringe. Crossing the
+    // dense core collects what remains, including during a high-speed dash.
+    const gap = d - sweep - p.r
+    if (gap <= 0) {
+      eat(w, c, 'food', i)
+      continue
+    }
+    if (gap < 48) {
+      const overlap = 1 - gap / 48
+      eat(w, c, 'food', i, -Math.expm1(-2.2 * overlap * overlap * DT))
+      if (!p.remaining) continue
+    }
+    if (d < radius) {
+      const falloff = (radius - d) / (radius - sweep)
+      const suction = c.feeding ? ((160 + 680 * c.feeding) * falloff) / d : 0
+      const wake = 0.45 * falloff
+      p.vx = (p.vx ?? 0) + ((c.x - p.x) * suction + c.vx * wake) * DT
+      p.vy = (p.vy ?? 0) + ((c.y - p.y) * suction + c.vy * wake) * DT
+    }
   }
 }
 
@@ -163,36 +182,78 @@ function countdown(seconds: number): number {
   return seconds <= DT + 1e-10 ? 0 : seconds - DT
 }
 
+const LUNGE_TIME = 0.6
+
+function glide(h: Hunter, time: number, speed: number): void {
+  const flow = currentAt(h, time)
+  const vx = h.vx ?? 0
+  const vy = h.vy ?? 0
+  const pulse = 1 + 0.17 * Math.sin(time * 5 + h.id)
+  h.vx = vx + (Math.cos(h.angle) * speed * pulse + flow.x * 0.5 - vx) * DT * 4
+  h.vy = vy + (Math.sin(h.angle) * speed * pulse + flow.y * 0.5 - vy) * DT * 4
+  h.x += h.vx * DT
+  h.y += h.vy * DT
+  keepInside(h)
+}
+
+function patrol(w: World, h: Hunter): void {
+  let target = w.player
+  for (const c of w.family) {
+    if (distance(h, c) < distance(h, target)) target = c
+  }
+  const d = distance(h, target)
+  const inward = Math.atan2(-h.y, -h.x)
+  const opening = w.time < 6
+  const pursuing = !opening && d < 825
+  const canStrike = pursuing && d < 475 && !target.hurt && !target.grace
+  let direction = h.angle + 0.085 * Math.sin(w.time * 0.52 + h.id)
+  let speed = 84
+  if (opening && d < 515) {
+    // Sweep around the player, instead of flipping away on the opening frame.
+    direction = heading(target, h) + Math.min(1.6, Math.max(0, (d - 310) / 125))
+    speed = d < 390 ? 215 : 126
+  } else if (canStrike || (pursuing && !nearEdge(h))) {
+    direction = heading(h, target)
+    speed = canStrike ? 21 : 105
+  } else if (nearEdge(h)) {
+    direction = inward
+  }
+  const remaining = steer(h, direction, canStrike ? 4.5 : 2.8)
+  glide(h, w.time, speed)
+  // Do all turning *before* drawing the warning. Its heading remains exact
+  // throughout the attack, even if the target changes course or dies.
+  if (canStrike && Math.abs(remaining) < 0.095) {
+    h.state = 'warn'
+    h.timer = WARNING_TIME
+    h.vx = h.vy = h.spin = 0
+    emit(w, 'warn', h)
+  }
+}
+
+function chargeDistance(fraction: number): number {
+  const t = Math.min(1, Math.max(0, fraction))
+  return LUNGE_RANGE * t * t * (3 - 2 * t)
+}
+
 export function hunt(w: World, h: Hunter, cells: Cell[]): void {
+  const oldTimer = h.timer
   h.timer = countdown(h.timer)
   if (h.state === 'roam') {
-    let target = w.player
-    for (const c of w.family) {
-      if (distance(h, c) < distance(h, target)) target = c
-    }
-    const d = distance(h, target)
-    if (w.time < 6 && d < 435) {
-      h.angle = heading(target, h)
-      advance(h, h.angle, 240)
-    } else if (w.time >= 6 && d < 475 && !target.hurt && !target.grace) {
-      h.angle = heading(h, target)
-      h.state = 'warn'
-      h.timer = WARNING_TIME
-      emit(w, 'warn', h)
-    } else {
-      if (nearEdge(h)) h.angle = turn(h.angle, heading(h, center), DT * 1.8)
-      else if (w.time >= 6 && d < 825) h.angle = turn(h.angle, heading(h, target), DT * 2)
-      else h.angle += Math.sin(w.time * 0.52 + h.id) * DT * 0.5
-      advance(h, h.angle, 84)
-    }
+    patrol(w, h)
   } else if (h.state === 'warn') {
-    // The heading is locked for the entire warning and charge.
     if (h.timer <= 0) {
       h.state = 'attack'
-      h.timer = 0.6
+      h.timer = LUNGE_TIME
     }
   } else if (h.state === 'attack') {
-    advance(h, h.angle, LUNGE_RANGE / 0.6)
+    // Integrate the exact distance of a smooth burst, not a frame-dependent speed.
+    const delta =
+      chargeDistance(1 - h.timer / LUNGE_TIME) - chargeDistance(1 - oldTimer / LUNGE_TIME)
+    h.vx = (Math.cos(h.angle) * delta) / DT
+    h.vy = (Math.sin(h.angle) * delta) / DT
+    h.x += h.vx * DT
+    h.y += h.vy * DT
+    keepInside(h)
     for (const c of cells) {
       if (c.dash || c.hurt || c.grace || distance(h, c) > c.r + 50) continue
       c.hurt = 1.55
@@ -207,8 +268,9 @@ export function hunt(w: World, h: Hunter, cells: Cell[]): void {
       h.timer = 4.5
     }
   } else {
-    if (nearEdge(h)) h.angle = turn(h.angle, heading(h, center), DT * 2)
-    advance(h, h.angle, 47)
+    const direction = nearEdge(h) ? Math.atan2(-h.y, -h.x) : h.angle + 0.11 * Math.sin(h.timer * 2)
+    steer(h, direction, 1.7)
+    glide(h, w.time, 47)
     if (h.timer <= 0) h.state = 'roam'
   }
 }

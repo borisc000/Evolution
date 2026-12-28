@@ -31,6 +31,7 @@ function start() {
   const stage = microscope(canvas)
   const audio = effects()
   let w = lastWorld() ?? createWorld(43)
+  let observing = false
   let started = false,
     view: Page = 'playing',
     previous: Page = 'playing'
@@ -72,6 +73,11 @@ function start() {
   }
   function action(key: string) {
     audio.unlock()
+    if (key === 'observe' && view === 'playing') {
+      observing = !observing
+      ui.observe(observing)
+      return
+    }
     if (key === 'sound') {
       ui.sound(audio.toggle())
       return
@@ -103,6 +109,8 @@ function start() {
     else if (key === 'restart') {
       w = createWorld(Math.floor(Math.random() * 4294967296))
       stage.reset()
+      observing = false
+      ui.observe(false)
       started = false
       lastHint = 0
       show('playing')
@@ -158,13 +166,18 @@ function start() {
       action('help')
       return
     }
+    if (code === 'KeyV') {
+      action('observe')
+      return
+    }
     if (code === 'KeyM') {
       action('sound')
       return
     }
     if (view !== 'playing') {
       const digit = Number(e.key)
-      if (view === 'trait' && digit > 0 && digit <= 3) action(alternatives(w.player.trait)[digit - 1])
+      if (view === 'trait' && digit > 0 && digit <= 3)
+        action(alternatives(w.player.trait)[digit - 1])
       else if (view === 'daughter' && (digit === 1 || digit === 2)) action(String(digit - 1))
       else if (code === 'Enter' && document.activeElement === document.body)
         action(view === 'lost' ? 'restart' : 'return')
@@ -203,7 +216,7 @@ function start() {
     (e) => {
       if (view === 'playing') {
         e.preventDefault()
-        stage.zoomBy(Math.exp(-e.deltaY * 0.001))
+        stage.zoomBy(Math.exp(-e.deltaY * 0.001), observing)
       }
     },
     { passive: false },
@@ -234,6 +247,7 @@ function start() {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
     if (started && view === 'playing') {
+      const simDt = observing ? dt / 2 : dt
       step(
         w,
         {
@@ -243,12 +257,12 @@ function start() {
           feed: down || held.has('KeyE'),
           dash,
         },
-        dt,
+        simDt,
       )
-      if (dt >= 1 / 60 || w.remainder < dt) dash = false
+      if (simDt >= 1 / 60 || w.remainder < simDt) dash = false
       processEvents()
       if (started && w.time > lastHint + 7 && view === 'playing' && w.meals === 0 && w.time < 28) {
-        ui.say('Mantén E cerca de una esfera dorada para engullirla')
+        ui.say('Mantén E cerca de una célula azul para engullirla')
         lastHint = w.time
       }
       if (Math.abs(w.time - checkpoint) > 4) {
@@ -257,7 +271,7 @@ function start() {
       }
     }
     if (view === 'playing' || !drawn) {
-      stage.render(w, dt, started || w.time > 0)
+      stage.render(w, dt, started || w.time > 0, observing)
       ui.update(w, started, down || held.has('KeyE'))
       if (!drawn) {
         boot.hidden = true
