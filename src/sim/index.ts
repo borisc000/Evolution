@@ -1,0 +1,167 @@
+import {
+  FIXED_DT as DT,
+  distance,
+  keepInside,
+  newCell,
+  type Trait,
+  type Input,
+  type World,
+  type Cell,
+  type Vec,
+} from './world.ts'
+import { drift, emit, hunt, swim } from './motion.ts'
+export * from './world.ts'
+export { reach } from './motion.ts'
+
+function daughter(w: World, parent: Cell, trait: Trait, side: number): Cell {
+  const c = newCell(w.nextId++, parent, trait, parent.generation + 1)
+  c.x += side * 108
+  c.angle = side < 0 ? Math.PI : 0
+  c.energy = 35 + parent.energy * 0.5
+  c.biomass = 10
+  c.grace = 2
+  keepInside(c)
+  return c
+}
+
+export function chooseTrait(w: World, t: Trait): void {
+  if (w.phase !== 'trait') return
+  w.events.length = 0
+  const c = w.player
+  const left = daughter(w, c, c.trait, -1)
+  const right = daughter(w, c, t, 1)
+  if (right.x - left.x < 216) {
+    if (c.x < 0) right.x = left.x + 216
+    else left.x = right.x - 216
+  }
+  w.daughters = [left, right]
+  w.phase = 'daughter'
+  emit(w, 'split', c)
+}
+
+export function chooseDaughter(w: World, index: 0 | 1): void {
+  if (w.phase !== 'daughter') return
+  w.events.length = 0
+  w.player = w.daughters[index]
+  w.family.push(w.daughters[1 - index])
+  w.daughters = []
+  w.divisions++
+  if (w.divisions >= 2 && !w.adhesion) {
+    w.adhesion = true
+    w.phase = 'won'
+    emit(w, 'won', w.player)
+  } else {
+    w.phase = 'playing'
+  }
+}
+
+export function resumeWorld(w: World): void {
+  if (w.phase === 'won') {
+    w.phase = 'playing'
+    w.events.length = 0
+  }
+}
+
+function steerFamily(w: World, c: Cell): Input {
+  for (const h of w.hunters) {
+    if (h.state === 'warn' && distance(c, h) < 420) {
+      const side = Math.sin(h.angle) * (h.x - c.x) + Math.cos(h.angle) * (c.y - h.y) < 0 ? -1 : 1
+      return {
+        x: -Math.sin(h.angle) * side,
+        y: Math.cos(h.angle) * side,
+        aim: null,
+        feed: false,
+        dash: false,
+      }
+    }
+  }
+
+  // Keep an attached pair together when one of them needs energy.
+  const d = distance(w.player, c)
+  if (w.adhesion && w.player.energy > 0 && d < 420 && Math.abs(c.energy - w.player.energy) > 16) {
+    const donor = c.energy > w.player.energy ? c : w.player
+    const other = donor === c ? w.player : c
+    if (d <= 225) {
+      donor.energy -= 5 * DT
+      other.energy += 5 * DT
+    }
+    if (d >= 190)
+      return { x: w.player.x - c.x, y: w.player.y - c.y, aim: null, feed: false, dash: false }
+  }
+
+  let candidate: Vec = c
+  let best = Infinity
+  for (const p of w.prey) {
+    if (w.player.target === p.id) continue
+    const score = distance(c, p) * 0.68
+    if (score < best) {
+      best = score
+      candidate = p
+    }
+  }
+  for (const p of w.food) {
+    const score = distance(c, p)
+    if (score < best) {
+      best = score
+      candidate = p
+    }
+  }
+  return { x: candidate.x - c.x, y: candidate.y - c.y, feed: true, aim: candidate, dash: false }
+}
+
+function tick(w: World, input: Input): void {
+  w.time += DT
+  drift(w)
+  if (w.player.energy > 0) swim(w, w.player, input)
+  for (const c of w.family) {
+    if (c.energy > 0) swim(w, c, steerFamily(w, c))
+  }
+  const cells = [w.player, ...w.family]
+  for (const h of w.hunters) hunt(w, h, cells)
+
+  for (let i = w.family.length - 1; i >= 0; i--) {
+    const c = w.family[i]
+    if (c.energy <= 0) w.family.splice(i, 1)
+    else if (c.biomass >= 100 && w.family.length < 6) {
+      w.family[i] = daughter(w, c, c.trait, -1)
+      w.family.push(daughter(w, c, c.trait, 1))
+    }
+  }
+
+  if (w.player.energy <= 0) {
+    if (!w.family.length) {
+      w.phase = 'lost'
+      emit(w, 'lost', w.player)
+      return
+    }
+    const next = w.family.reduce((a, b) => (a.energy > b.energy ? a : b))
+    w.family.splice(w.family.indexOf(next), 1)
+    // The new host spends reserves on recovery, leaving a final meal to earn.
+    next.biomass = Math.min(95, next.biomass)
+    w.player = next
+    w.player.hurt = 0
+    w.player.grace = 2
+    emit(w, 'inherit', next)
+  }
+  if (w.player.biomass >= 100) {
+    w.phase = 'trait'
+    w.player.target = null
+    w.player.feeding = 0
+  }
+}
+
+// Fixed substeps also keep saves deterministic when the caller passes variable frame lengths.
+export function step(w: World, input: Input, dt: number): void {
+  w.events.length = 0
+  if (w.phase !== 'playing' || !Number.isFinite(dt) || dt <= 0) return
+  w.remainder += dt
+  while (w.remainder >= DT - 1e-10) {
+    w.remainder -= DT
+    if (w.remainder < 1e-10) w.remainder = 0
+    tick(w, input)
+    if (w.phase !== 'playing') {
+      w.remainder = 0
+      break
+    }
+  }
+}
