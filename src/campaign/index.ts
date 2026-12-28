@@ -15,6 +15,8 @@ import {
   insideCount,
   sectors,
   createOrigin,
+  enableAssembly,
+  validAssembly,
   originFocus,
   originReadout,
   tickOrigin,
@@ -22,6 +24,8 @@ import {
 } from './origin.ts'
 import {
   createMicrobe,
+  enableCycle,
+  validCycle,
   microbeFocus,
   microbeReadout,
   tickMicrobe,
@@ -76,6 +80,7 @@ export function metabolism(game: Simulation): Route | null {
 function startStage(id: StageId, seed: number, route: Route | null, previous?: Early): Simulation {
   if (id === '0A' || id === '0B') {
     const origin = createOrigin(id, seed, previous && isOrigin(previous) ? previous : undefined)
+    if (id === '0A') enableAssembly(origin)
     if (id === '0B') origin.channel = createChannel(seed)
     return origin
   }
@@ -86,6 +91,7 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
       // Follow a daughter of the 1A fission. The protist milestone only counts
       // divisions made in the lagoon. Keep a viable reserve across the jump.
       world.player.generation = 2
+      world.player.angle = previous.player.angle
       world.player.energy = Math.min(100, Math.max(60, previous.energy))
     }
     return { stage: '1D', world }
@@ -96,10 +102,24 @@ function startStage(id: StageId, seed: number, route: Route | null, previous?: E
     id === '1C' ? (route ?? 'light') : null,
     previous && !isOrigin(previous) ? previous : undefined,
   )
-  if (previous?.stage === '0B')
+  if (previous?.stage === '0B') {
+    microbe.player.x = previous.player.x
+    microbe.player.y = previous.player.y
+    microbe.player.angle = Math.atan2(previous.player.vy, previous.player.vx)
     microbe.reserve = previous.channel?.membrane
       ? 4 * previous.channel.inside
       : previous.nutrients / 5
+  }
+  if (id === '1A') enableCycle(microbe)
+  if (previous?.stage === '1B' && id === '1C') {
+    // Keep the same swimmer in frame across this generational change.
+    const { x, y, angle } = previous.player
+    microbe.player.x = Math.max(-348, Math.min(348, x))
+    microbe.player.y = Math.max(-213, Math.min(213, y))
+    microbe.player.angle = angle
+    microbe.energy = previous.energy
+    microbe.reserve = previous.reserve
+  }
   return microbe
 }
 
@@ -176,7 +196,9 @@ export function stepEarly(run: Journey, input: EarlyInput, dt: number): boolean 
   while (run.remainder >= FIXED_DT - 1e-10 && !game.complete) {
     run.remainder = Math.max(0, run.remainder - FIXED_DT)
     const commands =
-      sampled && (input.dash || input.choice) ? { ...input, dash: false, choice: undefined } : input
+      sampled && (input.dash || input.choice || input.divide)
+        ? { ...input, dash: false, choice: undefined, divide: false }
+        : input
     if (!isOrigin(game)) tickMicrobe(game, commands)
     else if (game.channel?.membrane) tickChannel(game, commands)
     else tickOrigin(game, commands)
@@ -221,6 +243,8 @@ export function restoreJourney(data: string | null): Journey | null {
       return null
     // A completed 0.3 crossing still advances at its original exchange rate.
     for (const s of [run.game, run.entry]) {
+      if (s?.stage === '0A' && !s.complete && !s.assembly) enableAssembly(s)
+      if (s?.stage === '1A' && !s.complete && !s.cycle) enableCycle(s)
       if (s?.stage === '0B' && !s.complete && !s.channel) s.channel = createChannel(run.seed)
     }
     if (run.crossing && (!needsMembrane(run.crossing) || !validGame(run.crossing))) return null
@@ -243,6 +267,7 @@ function validGame(state: Simulation) {
   if (!Number.isFinite(state.time) || typeof state.complete !== 'boolean') return false
   if (isOrigin(state)) {
     if (!Array.isArray(state.motes) || !Array.isArray(state.wall)) return false
+    if (state.assembly && !validAssembly(state)) return false
     if (state.channel && (state.stage !== '0B' || !validChannel(state.channel))) return false
     if (state.aperture) {
       const { groups, previous, growth } = state.aperture
@@ -260,7 +285,8 @@ function validGame(state: Simulation) {
       (!state.aperture || state.lipids !== sectors || !insideCount(state))
     )
       return false
-  } else if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
+  } else if (state.cycle && !validCycle(state)) return false
+  else if (!Array.isArray(state.fields) || !Array.isArray(state.food)) return false
   const p = focus(state)
   return Number.isFinite(p.x + p.y) && readings(state).meters.every((g) => Number.isFinite(g.value))
 }

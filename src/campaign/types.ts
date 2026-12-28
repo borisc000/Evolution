@@ -5,7 +5,7 @@ export type MicrobeId = '1A' | '1B' | '1C'
 export type EarlyId = OriginId | MicrobeId
 export type StageId = EarlyId | '1D'
 export type Route = 'light' | 'mineral'
-export type EarlyInput = Input & { choice?: 1 | 2 }
+export type EarlyInput = Input & { choice?: 1 | 2; divide?: boolean }
 export interface EarlyState {
   bonus?: StageBonus
   stage: EarlyId

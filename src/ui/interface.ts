@@ -1,3 +1,11 @@
+import {
+  cycleActions,
+  cycleControls,
+  cyclePanel,
+  passageControls,
+  passagePanel,
+} from './lineage.ts'
+import { inheritanceOf } from '../campaign/origin.ts'
 import { record } from '../campaign/channel.ts'
 import { notebook } from './notebook.ts'
 import { membranePanel } from './channel.ts'
@@ -84,6 +92,18 @@ function panel(session: Session, page: Page) {
     const research = fieldNotes[id]
     const simple = game.stage !== '1D'
     const field = id === '0A' || id === '0B'
+    const reference =
+      id === '0A'
+        ? [
+            'https://doi.org/10.1101/cshperspect.a002212',
+            'Schrum et al. · Origen de la vida celular',
+          ]
+        : id === '1A'
+          ? [
+              'https://openstax.org/books/biology-2e/pages/10-5-prokaryotic-cell-division',
+              'OpenStax · División procariota',
+            ]
+          : null
     const extra =
       id === '1D'
         ? 'Esquiva de lado cuando veas la línea roja. Dos divisiones desbloquean la adhesión.'
@@ -95,7 +115,7 @@ function panel(session: Session, page: Page) {
     return `<section class="manual">${close}${title('Etapa ' + id + ' · Guía de campo', info.name)}
       <div class="manual-columns"><div>
       <p>${info.detail} ${extra}</p>${metabolic}
-      <div class="discovery"><div><strong>${research.title}</strong>${research.fact}</div><div><strong>En el juego</strong>${research.model}</div></div>
+      <div class="discovery"><div><strong>${research.title}</strong>${research.fact}</div><div><strong>En el juego</strong>${research.model}</div>${reference ? `<a href="${reference[0]}" target="_blank" rel="noreferrer">${reference[1]} ↗</a>` : ''}</div>
       </div><div>
       ${
         entry(field ? 'Desplazar' : 'Nadar', 'WASD o flechas') +
@@ -112,10 +132,16 @@ function panel(session: Session, page: Page) {
               'Mantener clic',
             )
           : '') +
+        (id === '1A'
+          ? entry('Crecer o reservar · Elegir hija', '1 o 2') + entry('Iniciar fisión', 'F')
+          : '') +
         entry(field ? 'Pulso' : 'Impulso', 'Espacio') +
         entry('Zoom', 'Rueda') +
         entry('Microscopio a media velocidad', 'V') +
         (simple ? '' : entry('Mapa y linaje', 'Tab')) +
+        (session.active.notebook || (game.stage === '0B' && game.complete && game.channel?.membrane)
+          ? entry('Cuaderno de 0B', 'N')
+          : '') +
         entry('Etapas', simple ? 'Tab o G' : 'G') +
         (session.active === session.legacy ? '' : entry('Ventaja de etapa', 'R')) +
         entry('Pausa', 'Esc')
@@ -255,11 +281,15 @@ export function interfaceLayer(action: (key: string) => void) {
       <div id="generation"><span id="morph">Generalista</span> <span>Gen. <b id="gen">01</b></span></div>
       <div class="metric"><label>Energía disponible</label><div class="meter" role="meter"><i id="energy"></i></div><span id="energyValue"></span></div>
       <div class="metric matter"><label>Biomasa</label><div class="meter" role="meter"><i id="mass"></i></div><span id="massValue"></span></div>
-      <div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
+      <div id="mixture" hidden>
+        <div><span id="mintCount"></span><span id="amberCount"></span></div>
+        <div id="segments"></div>
+      </div>
+      ${cyclePanel}<div id="heritage" title="Al nadar con menos de 20 de energía usas la reserva de carbono" hidden></div><div id="exchange" hidden>Flujo neto <span id="flux"></span></div><div id="activity">
         <header id="state"></header>
         <div id="note"></div>
         <div id="capture" hidden><i></i></div>
-        <div id="pathways" hidden>
+        ${cycleActions}<div id="pathways" hidden>
           <button data-act="light"><kbd>1</kbd><span>Luz<small>Recupera energía en reposo</small></span></button>
           <button data-act="mineral"><kbd>2</kbd><span>Minerales<small>Recarga antes el impulso</small></span></button>
         </div>
@@ -279,7 +309,9 @@ export function interfaceLayer(action: (key: string) => void) {
       <span id="feed"><kbd>E</kbd><span id="feedVerb"></span></span>
       <span><kbd id="boost">Espacio</kbd><span id="pulseVerb"></span></span>
       <span><kbd>Rueda</kbd> Zoom</span>
-    </div>`
+    </div>${passagePanel}`
+  const cycle = cycleControls(hud),
+    passage = passageControls(hud)
   const byId = (id: string) => document.getElementById(id)!
   const put = (el: Element, value: string) => {
     if (el.textContent !== value) el.textContent = value
@@ -358,11 +390,13 @@ export function interfaceLayer(action: (key: string) => void) {
   }
   function meter(el: HTMLElement, name: string, value: number, max = 100) {
     const p = el.parentElement!
-    const n = Math.max(0, Math.min(max, Math.floor(value + 1e-7)))
+    const n = Math.max(0, Math.min(max, max === 100 ? Math.floor(value + 1e-7) : value))
     const label = metrics[el === energy ? 0 : 1]
     put(label, name)
     const text =
-      max === 100 ? String(n) + (hud.classList.contains('crossing') ? ' %' : '') : n + ' / ' + max
+      max === 100
+        ? String(n) + (hud.classList.contains('crossing') ? ' %' : '')
+        : String(n).replace('.', ',') + ' / ' + max
     if (p.getAttribute('aria-label') !== name) p.setAttribute('aria-label', name)
     if (p.getAttribute('aria-valuemax') !== String(max))
       p.setAttribute('aria-valuemax', String(max))
@@ -379,6 +413,10 @@ export function interfaceLayer(action: (key: string) => void) {
     hud.dataset.stage = id
     const ch = game.stage === '0B' ? game.channel : undefined
     hud.classList.toggle('crossing', !!ch?.membrane)
+    cycle.hide()
+    byId('heritage').hidden = true
+    byId('mixture').hidden = game.stage !== '0A' || !game.assembly
+    passage.countdown(0)
     byId('book').hidden = true
     byId('kind').hidden = byId('exchange').hidden = !ch?.membrane
     if (ch?.membrane)
@@ -431,7 +469,16 @@ export function interfaceLayer(action: (key: string) => void) {
     const first = info.meters[0],
       second = info.meters[1]
     meter(energy, first.name, first.value, first.max)
-    meter(mass, second.name, second.value, second.max)
+    if (game.stage === '0A' && game.assembly) {
+      const h = inheritanceOf(game)
+      put(byId('mintCount'), h.mint + ' turquesa')
+      put(byId('amberCount'), h.amber + ' ámbar')
+      put(byId('segments'), 'Membrana inicial en 0B · ' + h.segments + '/20')
+    }
+    if (game.stage === '1A' && game.cycle) {
+      meter(mass, 'Biomasa', game.biomass)
+      cycle.update(game)
+    } else meter(mass, second.name, second.value, second.max)
     if (game.stage === '0B' && game.channel?.membrane) {
       const ch = game.channel
       const flux = byId('flux')
@@ -442,13 +489,19 @@ export function interfaceLayer(action: (key: string) => void) {
       put(flux, atRest ? '≈ 0 u/s' : (ch.net > 0 ? 'Entra ' : 'Sale ') + value + ' u/s')
       byId('book').hidden = !game.complete
     }
+    const inherited = byId('heritage')
+    inherited.hidden = game.stage !== '1B' || !game.reserve
+    if (game.stage === '1B' && game.reserve)
+      put(inherited, 'Carbono heredado · ' + game.reserve.toFixed(1).replace('.', ','))
     const select = game.stage === '1B' && !game.route
     const entry = guide[game.stage]
     put(state, game.complete ? entry.result : info.status)
     put(
       note,
       game.complete
-        ? entry.bridge
+        ? game.stage === '0A' && game.assembly
+          ? info.hint
+          : entry.bridge
         : select
           ? 'Tu elección se hereda en las siguientes etapas.'
           : info.hint,
@@ -470,6 +523,7 @@ export function interfaceLayer(action: (key: string) => void) {
   }
   return {
     describe,
+    passage,
     say,
     animate: paint,
     observe(on: boolean) {

@@ -4,6 +4,8 @@ import './ui/campaign.css'
 import './ui/bonus.css'
 import './ui/channel.css'
 import './ui/notebook.css'
+import './ui/lineage.css'
+import { canDivide } from './campaign/microbe.ts'
 import { bonusHolder, bonusOpen, offerBonus, deferBonus, chooseBonus } from './campaign/bonus.ts'
 import { bonusName } from './ui/bonus.ts'
 import {
@@ -70,10 +72,16 @@ function start() {
   let mouse: Vec | null = null,
     down = false,
     dash = false,
+    divide = false,
     choice: 1 | 2 | undefined
   let lastHint = 0,
     checkpoint = 0
   const ui = interfaceLayer(action)
+  let transition: ReturnType<typeof stage.passage> | undefined
+  let elapsed = 0,
+    changed = false,
+    departure: number | null = null
+
   function save() {
     if (isPractice(session)) return
     try {
@@ -88,7 +96,7 @@ function start() {
   function clear() {
     held.clear()
     choice = undefined
-    dash = down = false
+    divide = dash = down = false
     mouse = null
   }
   function show(page: Page) {
@@ -100,6 +108,7 @@ function start() {
   function enter(run: Journey) {
     session.active = run
     const game = run.game
+    departure = null
     stage.reset()
     started = observing = drawn = false
     previous = 'playing'
@@ -111,11 +120,60 @@ function start() {
     const awaiting =
       run !== session.legacy && bonusOpen(game) && bonusHolder(game).bonus === 'ready'
     if (needsMembrane(game)) show('membrane')
-    else if (game.stage === '0B' && game.complete && game.channel?.membrane) show('notebook')
     else show(awaiting ? 'bonus' : game.stage === '1D' ? game.world.phase : 'playing')
     save()
-    if (checkpoint > 0 && view === 'playing' && (game.stage === '1D' || !game.complete))
+    if (game.stage === '1A' && game.cycle && game.fission > 0 && !game.complete) {
+      // Division is already committed. Swimming and uptake are locked until
+      // separation, so waiting for a movement key would strand this save.
+      started = game.fission < 1
+      if (started) ui.say('Partida recuperada · Continúa la fisión', 2200)
+    } else if (game.stage === '0A' && game.assembly?.test && !game.complete) {
+      started = true
+    } else if (checkpoint > 0 && view === 'playing' && (game.stage === '1D' || !game.complete))
       ui.say('Partida recuperada · Muévete para continuar', 3300)
+  }
+  // The campaign already owns the next entry. A reload during the camera
+  // movement resumes there, without applying a transfer or choice twice.
+  function travel(from: Early) {
+    departure = null
+    elapsed = 0
+    changed = false
+    started = false
+    const to = session.active.game
+    checkpoint = lastHint = 0
+    previous = 'playing'
+    ui.say('')
+    show('playing')
+    transition = stage.passage(from, to, observing)
+    ui.passage.begin(from, to, transition)
+    save()
+    audio.play('split')
+  }
+  function animateTravel(dt: number, skip = false) {
+    const active = transition
+    if (!active) return
+    elapsed += dt
+    const t = skip ? 1 : Math.min(1, elapsed / active.duration)
+    active.render(t, dt)
+    if (!changed && t >= 0.5) {
+      changed = true
+      ui.describe(session)
+      ui.update(session, false, false)
+    }
+    ui.passage.at(t)
+    if (t < 1) return
+    transition = undefined
+    ui.passage.end()
+    const game = session.active.game
+    if (active.reduced || skip) ui.say(active.line, 4000)
+    else if (game.stage === '1A')
+      ui.say(
+        'Reserva heredada · ' + game.reserve.toFixed(1).replace('.', ',') + ' de carbono',
+        3000,
+      )
+    else if (game.stage === '0B' && game.channel?.membrane)
+      ui.say('Mantén E dentro de la nube ámbar', 3000)
+    if (bonusHolder(game).bonus === 'ready' && bonusOpen(game)) show('bonus')
   }
   function processEvents(w: World) {
     for (const e of w.events) {
@@ -136,12 +194,13 @@ function start() {
       ui.sound(audio.toggle())
       return
     }
+    if (transition) {
+      if (key === 'skip') animateTravel(0, true)
+      return
+    }
     if (view === 'membrane') {
-      if ((key === 'rapid' || key === 'retentive') && selectMembrane(run, key)) {
-        enter(run)
-        ui.say('Mantén E dentro de la nube ámbar', 3200)
-        audio.play('split')
-      }
+      if ((key === 'rapid' || key === 'retentive') && selectMembrane(run, key))
+        travel(run.crossing!)
       return
     }
     if (key === 'book' && run.notebook && (view === 'playing' || view === 'pause')) {
@@ -165,10 +224,7 @@ function start() {
     }
     if (view === 'notebook' && key !== 'advance') {
       if (key === 'return' || key === 'book') show('playing')
-      if (key === 'compare' && retryComparison(run)) {
-        enter(run)
-        ui.say('Misma corriente, otra membrana · Mantén E para empezar', 3400)
-      }
+      if (key === 'compare' && game.stage === '0B' && retryComparison(run)) travel(game)
       return
     }
     if (view === 'bonus') {
@@ -195,21 +251,27 @@ function start() {
       return
     }
     if (key === 'advance' && (view === 'playing' || view === 'notebook')) {
-      if (nextStage(run)) {
-        audio.play('split')
-        enter(run)
-        if (game.stage === '0B' && game.channel?.membrane)
-          ui.say(
-            'Heredaste un ' +
-              Number((game.channel.inside * 100).toFixed(1))
-                .toString()
-                .replace('.', ',') +
-              ' %' +
-              ' de reserva para crecer',
-            3600,
-          )
-      }
+      if (game.stage !== '1D' && nextStage(run)) travel(game)
       return
+    }
+    if (view === 'playing' && game.stage === '1A' && game.cycle && !game.complete) {
+      const daughters = game.cycle.daughters.length === 2
+      if (key === 'divide') {
+        if (canDivide(game)) {
+          divide = true
+          started = true
+        } else if (!game.fission)
+          ui.say('La fisión requiere biomasa, ADN repartido, energía y reserva.', 2300)
+        return
+      }
+      if (
+        (daughters && (key === 'daughter1' || key === 'daughter2')) ||
+        (!game.fission && (key === 'growth' || key === 'reserve'))
+      ) {
+        choice = key === 'daughter1' || key === 'growth' ? 1 : 2
+        started = true
+        return
+      }
     }
     if (
       (key === 'light' || key === 'mineral') &&
@@ -297,6 +359,13 @@ function start() {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const code = e.code,
       game = session.active.game
+    if (transition) {
+      if (code === 'Enter' || code === 'NumpadEnter' || code === 'Escape' || code === 'Space') {
+        e.preventDefault()
+        if (!e.repeat) action('skip')
+      } else if (code === 'KeyM' && !e.repeat) action('sound')
+      return
+    }
     if (view === 'stages' && (code === 'ArrowDown' || code === 'ArrowUp')) {
       e.preventDefault()
       const buttons = Array.from(
@@ -379,6 +448,19 @@ function start() {
       }
       return
     }
+    if (game.stage === '1A' && game.cycle) {
+      if (e.key === '1' || e.key === '2') {
+        action(
+          game.cycle.daughters.length ? 'daughter' + e.key : e.key === '1' ? 'growth' : 'reserve',
+        )
+        return
+      }
+      if (code === 'KeyF') {
+        action('divide')
+        return
+      }
+      if (game.fission) return
+    }
     if (game.stage === '1B' && !game.route && !choice) {
       if (e.key === '1' || e.key === '2') action(e.key === '1' ? 'light' : 'mineral')
       // A player may already be holding the feed or movement keys while
@@ -399,6 +481,15 @@ function start() {
   window.addEventListener('keyup', (e) => held.delete(e.code))
   canvas.addEventListener('pointerdown', (e) => {
     const game = session.active.game
+    if (transition) return
+    if (view === 'playing' && e.button === 0 && game.stage === '1A' && game.cycle && game.fission) {
+      const point = stage.worldAt({ x: e.clientX, y: e.clientY })
+      const index = game.cycle.daughters.findIndex(
+        (d) => Math.hypot(d.x - point.x, d.y - point.y) < d.r * 1.4,
+      )
+      if (index >= 0) action('daughter' + (index + 1))
+      return
+    }
     if (
       view !== 'playing' ||
       e.button !== 0 ||
@@ -424,7 +515,7 @@ function start() {
   canvas.addEventListener(
     'wheel',
     (e) => {
-      if (view === 'playing') {
+      if (view === 'playing' && !transition) {
         e.preventDefault()
         stage.zoomBy(Math.exp(-e.deltaY * 0.001), observing, session.active.game.stage !== '1D')
       }
@@ -453,6 +544,23 @@ function start() {
   function frame(now: number) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
+    if (
+      departure !== null &&
+      view === 'playing' &&
+      !observing &&
+      !document.hidden &&
+      document.hasFocus()
+    ) {
+      departure += dt
+      const wait = session.active.game.stage === '1A' ? 1.1 : 3.6
+      ui.passage.countdown(departure / wait)
+      if (departure >= wait) action('advance')
+    }
+    if (transition) {
+      animateTravel(dt)
+      requestAnimationFrame(frame)
+      return
+    }
     const run = session.active,
       game = run.game
     if (started && view === 'playing') {
@@ -466,6 +574,7 @@ function start() {
             : null,
         feed: down || held.has('KeyE'),
         dash,
+        divide,
         choice,
       }
       if (game.stage === '1D') {
@@ -479,12 +588,20 @@ function start() {
         }
       } else {
         const prior = cueStep(game)
+        const firstSplit = game.stage === '1A' && game.fission < 1
         if (stepEarly(run, input, simDt)) {
-          if (choice) {
-            ui.describe(session)
+          if (choice || divide) {
+            if (game.stage === '1B') ui.describe(session)
             save()
-            audio.play('split')
+            if (!game.complete) audio.play(divide || game.stage === '1B' ? 'split' : 'food')
           }
+          if (firstSplit && game.stage === '1A' && game.fission === 1 && game.cycle) {
+            clear()
+            started = false
+            save()
+            audio.play('meal')
+          }
+          divide = false
           if (dash && game.cooldown > 0) audio.play('dash')
           dash = false
           choice = undefined
@@ -494,8 +611,10 @@ function start() {
           started = false
           clear()
           audio.play('won')
-          if (game.stage === '0B' && game.channel?.membrane) show('notebook')
-          else save()
+          // Leave the comparison in 0B open-ended. Everywhere else the
+          // microscope lets the player linger before following the lineage.
+          if (game.stage !== '0B') departure = 0
+          save()
         } else if (needsMembrane(game)) {
           started = false
           audio.play('split')

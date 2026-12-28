@@ -1,5 +1,6 @@
 import { dot, tau, type Brush } from '../art/organelles.ts'
 import { annotateMicrobe, type Label } from './microbeLabels.ts'
+import { inheritanceOf, streamAxis, testDuration } from './assembly.ts'
 import {
   aggregates,
   aggregateSize,
@@ -22,6 +23,31 @@ import {
 
 const { cos, sin, hypot, PI } = Math
 const colors = { mint: '#79e9cb', amber: '#ffbd70' }
+
+function river(c: Brush, s: Origin, t: number) {
+  const a = s.assembly!
+  const current = t - a.backflow
+  // Water tracers follow the same travelling centreline as the drag force.
+  // A sweeping wave crosses the quiet water as the current reverses.
+  const surge = Math.sin((PI * a.test) / testDuration)
+  for (let i = 0; i < 1090; i++) {
+    const h = ((i * 0.61803399) % 1) * 2 - 1
+    const speed = 8 + 62 * (1 - h * h) ** 2
+    const x = ((((i * 187.71 + current * speed) % 800) + 800) % 800) - 400
+    const y = streamAxis(x, s.time) + h * 115 + sin(i * 4.7 + t * 1.2) * 6
+    const d = 0.62 + 1.18 * ((i * 0.754878) % 1) ** 3
+    c.fillStyle = i % 4 ? '#67bcdb56' : '#76cbe99c'
+    c.fillRect(x, y, d, d)
+    if (i % 12 === 0) {
+      const len = (1 - 2 * a.reversal) * speed * 0.23
+      line(c, x, y, x - len, y - 0.25 * len * cos(x / 124 + s.time * 0.47), '#86dff89c', 0.77)
+    }
+    if (surge > 0.1 && i % 2 === 0) {
+      const y2 = h * 205 + 4 * sin(t + i)
+      line(c, x, y2, x + surge * 14, y2 + 2 * cos(t + i), '#88cfe482', 0.81)
+    }
+  }
+}
 
 function arc(c: Brush, x: number, y: number, r: number, color: string, width: number, portion = 1) {
   c.strokeStyle = color
@@ -53,12 +79,21 @@ function freeMotes(c: Brush, s: Origin, time: number) {
   const needs = wanted(s)
   const range = reach(s)
   const proto = s.stage === '0B'
+  const selected = s.assembly?.target
+  const preferred = selected != null ? s.motes[selected] : null
   let nearest: Mote | undefined
   let best = Infinity
   const { x, y } = s.player
   // A contact only represents a reversible attraction. The closed chains
   // drawn around the focus below are the bonds that survived stabilization.
-  if (!proto)
+  if (s.assembly) {
+    for (const link of s.assembly.links) {
+      const p = s.motes[link.a],
+        q = s.motes[link.b]
+      if (hypot(p.x - q.x, p.y - q.y) > 42) continue
+      line(c, p.x, p.y, q.x, q.y, link.life < 0.35 ? '#ffb2728c' : '#9ad3dd91', 1.06)
+    }
+  } else if (!proto)
     for (let i = 0; i < free.length; ++i) {
       const a = free[i]
       for (let j = i + 1; j < free.length; ++j) {
@@ -75,12 +110,14 @@ function freeMotes(c: Brush, s: Origin, time: number) {
       best = d
       nearest = p
     }
-    const pulled = s.active && d < range && needs[p.kind]
+    const pulled =
+      s.active && d < range && needs[p.kind] && (!preferred || preferred.kind === p.kind)
     const color = colors[p.kind]
     const a = p.id * 2.4 + time * 0.62
     const px = p.x + 1.16 * cos(a),
       py = p.y + 1.16 * sin(1.4 * a)
     const angle = pulled ? Math.atan2(y - p.y, x - p.x) : a
+    if (preferred === p) arc(c, px, py, 11.2, color + 'cb', 1.23)
     const ux = cos(angle),
       uy = sin(angle)
     // Small tracer grains reveal the inward path without adding resources.
@@ -146,6 +183,7 @@ function attraction(c: Brush, s: Origin, t: number) {
   const active = s.active
   const focused = s.stage === '0A' && s.bonus === 'focus' && active
   const extended = s.bonus === 'mobility' && s.pulse > 0
+  if (s.assembly && s.bonds === aggregates && !active) return
   if (s.stage === '0A' || active || s.pulse) {
     const count = focused ? 118 : 94
     c.fillStyle = focused
@@ -178,10 +216,15 @@ function attraction(c: Brush, s: Origin, t: number) {
 
 function focus(c: Brush, s: Origin, t: number) {
   const { x, y } = s.player
+  if (s.assembly && s.bonds === aggregates && !s.active) {
+    arc(c, x, y, 63, '#aacbd949', 0.9)
+    arc(c, x, y, 63, '#98ecffda', 1.8, s.assembly.test / testDuration)
+    return
+  }
   const rotation = s.time * 0.32
   // Six vacant sites. When a product stabilizes the actual eight captured
   // motes settle into its place and follow the field to the next shoal.
-  for (let i = s.bonds; i < aggregates; ++i) {
+  for (let i = s.assembly ? aggregates : s.bonds; i < aggregates; ++i) {
     const a = rotation + (i * tau) / aggregates
     const dx = x + 44 * cos(a),
       dy = y + 44 * sin(a)
@@ -192,7 +235,7 @@ function focus(c: Brush, s: Origin, t: number) {
     }
   }
   // The field is a visualization, separate from the finite pool of motes.
-  for (let i = 0; i < 570; ++i) {
+  for (let i = 0; i < (s.assembly ? 390 : 570); ++i) {
     const f = (i * 0.61803 + t * 0.085 + s.flow) % 1
     const r = 8 + 81 * (1 - f)
     const a =
@@ -207,7 +250,22 @@ function focus(c: Brush, s: Origin, t: number) {
   dot(c, x, y, 3.26)
   arc(c, x, y, 7.6 + 0.96 * sin(t * 3), '#9aefd7c0', 1.12)
   arc(c, x, y, 27, '#6ec6c4cf', 1.12)
-  if (s.held) arc(c, x, y, 27, '#c8fff0', 2.54, s.held / stabilization)
+  if (s.held) arc(c, x, y, 27, '#c8fff0', 2.54, s.assembly ? s.held : s.held / stabilization)
+  if (s.assembly) {
+    const loose = s.motes.filter((p) => p.phase === 'loose').sort((p, q) => p.slot - q.slot)
+    const color = s.assembly.strain > 0.55 ? '#ffc076cf' : '#a7eed8bd'
+    for (let i = 1; i < loose.length; i++) {
+      const p = loose[i - 1],
+        q = loose[i]
+      line(c, p.x, p.y, q.x, q.y, color, 1.25)
+    }
+    if (loose.length === aggregateSize)
+      line(c, loose[0].x, loose[0].y, loose[7].x, loose[7].y, color, 1.25)
+    if (s.assembly.strain > 0.55 && loose.length) {
+      const p = loose.at(-1)!
+      arc(c, p.x, p.y, 6 + 0.6 * sin(t * 7), color, 1)
+    }
+  }
 }
 
 // Through the opening only the watery interior is visible. The two rows
@@ -414,6 +472,10 @@ function products(c: Brush, s: Origin, t: number, insideOnly = false) {
     }
     c.fillStyle = s.channel ? '#cbb2ff' : proto && p.phase === 'bond' ? '#bdb0ef' : colors[p.kind]
     dot(c, p.x, p.y, s.channel ? 2.08 : p.phase === 'store' ? 3.5 : proto ? 1.66 : 2.99)
+    if (s.inheritance && p.phase === 'bond') {
+      c.fillStyle = colors[p.kind]
+      dot(c, p.x, p.y, 1.15)
+    }
   }
 }
 
@@ -430,6 +492,7 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
   c.save()
   c.lineCap = 'round'
   c.lineJoin = 'round'
+  if (s.assembly) river(c, s, time)
   if (s.channel) water(c, s, time)
   attraction(c, s, time)
   freeMotes(c, s, time)
@@ -445,13 +508,20 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
         p.phase === 'bond' &&
         (s.aperture?.groups[Math.floor(p.slot / aggregateSize)].inside ?? true),
     )
-    if (product)
+    if (product) {
+      const info = inheritanceOf(s)
       labels.push({
         point: product,
         color: '#c9b9ff',
-        name: 'Agregado estable',
-        note: proto ? 'Del medio al interior' : 'Ocho partículas unidas',
+        name: s.inheritance ? 'Mezcla de 0A' : s.assembly ? 'Motas agrupadas' : 'Agregado estable',
+        note:
+          s.inheritance || s.assembly
+            ? `${info.mint} turquesa · ${info.amber} ámbar`
+            : proto
+              ? 'Del medio al interior'
+              : 'Ocho partículas unidas',
       })
+    }
     if (proto) {
       const a = s.channel ? lipidAngle(s, Math.floor(s.lipids / 2)) : sectorAngle(0)
       const r = wallAt(s, a)
@@ -493,6 +563,30 @@ export function drawOrigin(c: Brush, s: Origin, time: number, observing: boolean
           color: colors.amber,
           name: 'Abertura',
           note: 'Deja escapar nutrientes',
+        })
+    } else if (s.assembly) {
+      const a = s.assembly
+      const point = { x: x + 40, y: streamAxis(x + 40, s.time) }
+      const pair = a.links.find((l) => hypot(s.motes[l.a].x - x, s.motes[l.a].y - y) < 140)
+      if (pair)
+        labels.push({
+          point: s.motes[pair.a],
+          color: '#c3edee',
+          name: 'Enlace transitorio',
+          note: 'Se rompe al estirarse',
+        })
+      labels.push({
+        point,
+        color: '#8cd8f1',
+        name: a.reversal > 0.5 ? 'Corriente invertida' : 'Corriente rápida',
+        note: 'Aporta y dispersa motas',
+      })
+      if (s.bonds < aggregates)
+        labels.push({
+          point: s.player,
+          color: colors.mint,
+          name: 'Campo de atracción',
+          note: a.surge > 0.5 ? 'Más tensión' : 'Remanso · menos tensión',
         })
     } else {
       labels.push({

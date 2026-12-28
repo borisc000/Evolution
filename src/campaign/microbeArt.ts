@@ -1,5 +1,8 @@
 import type { Vec } from '../sim/world.ts'
 import type { Microbe, Swimmer } from './microbe.ts'
+import { daughterCenters, maxReserve } from './cycle.ts'
+import { nucleoids, stores, septum, protoplasm } from './divisionArt.ts'
+import { divisionWater, daughterNumbers } from './divisionWater.ts'
 import { drawHabitat } from './microbeHabitats.ts'
 import { annotateMicrobe, type Label } from './microbeLabels.ts'
 
@@ -56,14 +59,18 @@ function surface(
           0.052 * cos(2 * a + 2.37 * t) +
           0.036 * cos(6 * a + 1.9 * t) +
           0.02 * sin(8 * a - 3.1 * t))
-    // The septum closes continuously. At full constriction the outline is the
-    // union of two tangent ellipses, ready to become independent membranes.
-    const lobe = Math.sign(v) * sqrt(Math.max(0, 1 - (2 * Math.abs(u) - 1) ** 2))
-    const x = rx * u * ripple
+    // Move vertices towards the neck while its radius shrinks. Blend squared
+    // cross-sections so the two lobes become tangent ellipses at closure.
+    const axis = u * (1 - pinch + pinch * Math.abs(u))
+    let height = v * (1 + motion * (eukaryote ? 0.1 * u : 0.29 * u * u))
+    if (pinch) {
+      const waist = (1 - pinch) ** 2
+      const lobe = 4 * Math.abs(axis) * (1 - Math.abs(axis))
+      height = Math.sign(v) * sqrt(waist * height ** 2 + (1 - waist) * lobe)
+    }
+    const x = rx * axis * ripple
     const y =
-      ry *
-        (v * (1 - pinch) * (1 + motion * (eukaryote ? 0.1 * u : 0.29 * u * u)) + pinch * lobe) *
-        ripple +
+      ry * height * ripple +
       ry * motion * (0.19 * turn * (u * u - 0.28) + 0.057 * u * sin(2.89 * t))
     if (i) length += Math.hypot(x - points[i - 1].x, y - points[i - 1].y)
     points.push({ x, y, nx: 0, ny: 0, arc: length })
@@ -84,21 +91,32 @@ function surface(
 }
 type Surface = ReturnType<typeof surface>
 
-function bilayer(c: Brush, skin: Surface, color: string, t: number, n: number, small = false) {
+function bilayer(
+  c: Brush,
+  skin: Surface,
+  color: string,
+  t: number,
+  n: number,
+  small = false,
+  daughter = 0,
+) {
   const { points, length } = skin
   const outer = new Path2D(),
     inner = new Path2D()
   let k = 0
-  for (let i = 0; i < n; i++) {
-    const d = (length * (i + 0.5 + 0.19 * sin(t + i * 0.31))) / n
+  for (let i = 0; i < Math.floor(n); i++) {
+    // The rear daughter inherits the middle half of the mother’s perimeter.
+    // The front daughter inherits its outer quarters. Keep their phases too.
+    const id = daughter < 0 ? i + n / 2 : daughter > 0 && i >= n / 2 ? i + n : i
+    const d = (length * (i + 0.5 + 0.19 * sin(t + id * 0.31))) / n
     while (k + 1 < count && points[k + 1].arc < d) k++
     const p = points[k],
       q = points[(k + 1) % count]
     const f = (d - p.arc) / Math.max(0.01, (k + 1 < count ? q.arc : length) - p.arc)
     const x = p.x + (q.x - p.x) * f,
       y = p.y + (q.y - p.y) * f
-    const h = (small ? 0.59 : 1.22) + 0.1 * sin(i + t * 2.6)
-    const r = (small ? 0.59 : 0.86) + 0.083 * sin(i * 2.4 + t * 2.5)
+    const h = (small ? 0.59 : 1.22) + 0.1 * sin(id + t * 2.6)
+    const r = (small ? 0.59 : 0.86) + 0.083 * sin(id * 2.4 + t * 2.5)
     outer.moveTo(x + p.nx * h + r, y + p.ny * h)
     outer.arc(x + p.nx * h, y + p.ny * h, r, 0, tau)
     inner.moveTo(x - p.nx * h + r, y - p.ny * h)
@@ -110,14 +128,25 @@ function bilayer(c: Brush, skin: Surface, color: string, t: number, n: number, s
   c.fill(inner)
 }
 
-function swimFilament(c: Brush, at: Vec, length: number, t: number, turn: number, tiny: boolean) {
+function swimFilament(
+  c: Brush,
+  at: Vec,
+  length: number,
+  t: number,
+  turn: number,
+  tiny: boolean,
+  bias = 0,
+) {
   let { x, y } = at,
     anchor = { x, y }
   c.beginPath()
   for (let i = 0; i <= 90; i++) {
     const u = i / 90
     const a =
-      0.68 * sin(8.7 * u - t * 5.9) + 0.16 * sin(4.3 * u - 1.95 * t) + turn * (0.31 + u * 0.38)
+      bias +
+      0.68 * sin(8.7 * u - t * 5.9) +
+      0.16 * sin(4.3 * u - 1.95 * t) +
+      turn * (0.31 + u * 0.38)
     if (i) {
       x -= (cos(a) * length) / 90
       y += (sin(a) * length) / 90
@@ -130,15 +159,29 @@ function swimFilament(c: Brush, at: Vec, length: number, t: number, turn: number
   return anchor
 }
 
-function transport(c: Brush, skin: Surface, t: number, flow: number, color: string) {
+function transport(
+  c: Brush,
+  skin: Surface,
+  t: number,
+  flow: number,
+  color: string,
+  duplication?: number,
+) {
   const channels = new Path2D()
+  const extra = new Path2D()
+  // The constricting contour covers one half-turn per daughter. Interleave
+  // a new set of transporters now so each membrane inherits eight on release.
+  const paired = duplication !== undefined
+  const step = paired ? 10 : 20
   let anchor = skin.points[0]
-  for (let i = 0; i < 8; i++) {
-    const p = skin.points[(count - 13 + i * 20) % count]
+  for (let i = 0; i < count / step; i++) {
+    const p = skin.points[(count - step * 0.6 + i * step) % count]
+    const added = paired && i % 2 === 1
+    const path = added ? extra : channels
     if (i === 0) anchor = p
-    channels.moveTo(p.x + p.nx * 1.7, p.y + p.ny * 1.7)
-    channels.lineTo(p.x - p.nx * 5, p.y - p.ny * 5)
-    if (flow > 0) {
+    path.moveTo(p.x + p.nx * 1.7, p.y + p.ny * 1.7)
+    path.lineTo(p.x - p.nx * 5, p.y - p.ny * 5)
+    if (flow > 0 && !added) {
       c.beginPath()
       const s = (t * 1.53 + i * 0.17) % 1
       const d = 7 - 18 * s
@@ -150,6 +193,12 @@ function transport(c: Brush, skin: Surface, t: number, flow: number, color: stri
   c.strokeStyle = color
   c.lineWidth = 1.74
   c.stroke(channels)
+  if (duplication) {
+    c.save()
+    c.globalAlpha *= duplication
+    c.stroke(extra)
+    c.restore()
+  }
   return anchor
 }
 
@@ -268,45 +317,55 @@ function partner(c: Brush, p: Swimmer, t: number, bond: number) {
   c.restore()
 }
 
-function player(c: Brush, s: Microbe, t: number, active: number): Label[] {
-  const { player: p, route, stage, nucleus, fission } = s
+function prokaryote(c: Brush, s: Microbe, t: number, active: number): Label[] {
+  const { player: p, cycle, fission } = s
+  const dna = cycle?.dna ?? ease(fission / 0.36)
+  const segregation = ease(cycle?.segregation ?? fission / 0.65)
+  // At closure the two paths meet at exactly the daughter centres'
+  // initial separation in cycle.ts. The final phase drifts them apart.
+  const closure = 0.82
+  const split = ease(fission / closure)
+  const released = fission >= closure
+  const release = ease((fission - closure) / (1 - closure))
+  const motion = released ? release : 1 - split
   const speed = Math.min(1, Math.hypot(p.vx, p.vy) / 140)
-  const angle = p.angle + 0.054 * (1 - speed) * sin(1.63 * t)
+  const angle = p.angle + 0.054 * (1 - speed) * (1 - split) * sin(1.63 * t)
   const turn = Math.tanh((p.vx * sin(angle) - p.vy * cos(angle)) / 112)
-  const euk = stage === '1C',
-    photo = route === 'light'
-  const stretch = 1 + 0.05 * speed + 0.088 * s.pulse + 0.024 * sin(3.1 * t)
-  const split = ease((fission - 0.12) / 0.7)
-  const copies = ease(fission / 0.66)
-  const separated = fission >= 0.82
-  const r = p.r
-  const daughterRadius = 0.91 * r
-  const release = ease((fission - 0.82) / 0.18)
-  const motion = separated ? release : 1 - split
-  const ax = separated
-    ? daughterRadius
-    : r * (euk ? 1.09 : 1.27 + 0.55 * copies) * (1 + (stretch - 1) * motion)
-  const ay = (r * (euk ? 0.91 : 0.764 - 0.125 * split)) / stretch
-  const pigment = euk ? mint : route ? (photo ? '#9fe6bb' : '#f2b289') : mint
-  // Ordinary flexing preserves the particle count. Only growth or fission
-  // adds new lipids, preventing the entire bilayer from jumping each frame.
-  const lipids = separated ? 68 : Math.round(1.87 * r + 44 * split)
+  const stretch = 1 + (0.05 * speed + 0.088 * s.pulse + 0.023 * sin(3.1 * t)) * (1 - split)
+  const centers = daughterCenters(s)
   const labels: Label[] = []
-  c.save()
-  c.translate(p.x, p.y)
-  c.rotate(angle)
-  for (const side of separated ? [-1, 1] : [0]) {
-    const dx = side * (daughterRadius + 0.44 * r * release)
-    const skin = surface(ax, ay, t + side * 0.15, turn, separated ? 0 : split, euk, motion)
+  // Growth adds membrane area before constriction. Each radius approaches
+  // the same value on both sides of the change from one path to two paths.
+  const rx =
+    p.r * (released ? 0.91 : 1.27 + 0.15 * dna + 0.17 * segregation + 0.23 * split) * stretch
+  const ry = (p.r * (0.764 - 0.055 * segregation - 0.056 * split - 0.046 * release)) / stretch
+  const mature = 1.87 * p.r + 10 * dna + 13 * segregation
+  const lipids = released ? 68 : mature + (136 - mature) * split
+  for (const side of released ? [-1, 1] : [0]) {
+    const index = side === 1 ? 1 : 0
+    const child = cycle?.daughters[index]
+    const origin = released ? (child ?? centers[index]) : p
+    const reserve = (child?.reserve ?? s.reserve * (released ? 0.5 : 1)) / maxReserve
+    const skin = surface(rx, ry, t + side * 0.24, turn, released ? 0 : split, false, motion)
+    const anchor = (v: Vec) => world(v, origin, angle)
+    const resting = (x: number, y: number) => world({ x: x * p.r, y: y * p.r }, origin, p.angle)
     c.save()
-    c.translate(dx, 0)
-    const anchor = (v: Vec) => world({ x: v.x + dx, y: v.y }, p, angle)
-    // A pointer tracks its live landmark, while the text follows only the
-    // swimmer's heading, independent of oscillations in the tail and skin.
-    const resting = (x: number, y: number) => world({ x: x * r + dx, y: y * r }, p, p.angle)
-    if (side !== 1) {
-      const motor = swimFilament(c, skin.points[count / 2], r * 2.34, t, turn, false)
-      if (stage === '1A' && !fission)
+    if (cycle?.selected && cycle.selected !== index + 1) c.globalAlpha *= 0.31
+    c.translate(origin.x, origin.y)
+    c.rotate(angle)
+    if (side === 1) {
+      // The new flagellum grows away from the sister's membrane.
+      swimFilament(c, skin.points[(count * 3) / 8], 1.76 * p.r * release, t + 1, turn, false, 0.82)
+    } else {
+      const motor = swimFilament(
+        c,
+        skin.points[count / 2],
+        p.r * (2.34 - 0.58 * split),
+        t,
+        turn,
+        false,
+      )
+      if (!fission && !dna)
         labels.push({
           point: anchor(motor),
           restingPoint: resting(-2.4, 0),
@@ -315,69 +374,137 @@ function player(c: Brush, s: Microbe, t: number, active: number): Label[] {
           color: '#9ee7ed',
         })
     }
-    c.fillStyle = euk ? '#104953eb' : route === 'mineral' ? '#254649ef' : '#104a49ec'
+    c.fillStyle = '#104a49ec'
     c.fill(skin.hull)
-    c.lineWidth = 2
     c.strokeStyle = '#1c5d60'
+    c.lineWidth = 2
     c.stroke(skin.hull)
     c.save()
     c.clip(skin.hull)
-    cytoplasm(c, skin, t + side, s.reserve, false)
-    // The nucleus moves aside to make room for the incoming symbiont.
-    const bearing = s.partner ? Math.atan2(s.partner.y - p.y, s.partner.x - p.x) - angle : 0
-    const offset = -16 * ease((s.bond - 0.64) / 0.36)
-    const nucleusX = euk ? offset * cos(bearing) : !separated ? -daughterRadius * copies : 0
-    const chrom = chromosome(
-      c,
-      nucleusX,
-      euk ? 1.12 : 0.92 - 0.12 * copies,
-      t + (side === 1 ? 2 : 0),
-      nucleus,
-      offset * sin(bearing),
-    )
-    if (copies > 0 && !separated) {
-      const alpha = c.globalAlpha
-      c.globalAlpha *= copies
-      chromosome(c, daughterRadius * copies, 0.8, t + 2 * copies, 0)
-      c.globalAlpha = alpha
-    }
-    if (side !== 1)
+    protoplasm(c, t, rx, ry, split, side)
+    const granules = stores(c, t, rx, ry, reserve, side)
+    const chrom = nucleoids(c, t, dna, segregation, p.r, side)
+    if (!released && fission) {
+      const wall = septum(
+        c,
+        skin.points[(count * 3) / 4],
+        skin.points[count / 4],
+        t,
+        fission / closure,
+      )
       labels.push({
-        point: anchor(chrom),
-        name: fission ? 'ADN duplicado' : euk && nucleus > 0 ? 'Núcleo' : 'Nucleoide',
-        note: fission
-          ? 'Una copia por hija'
-          : nucleus >= 1
-            ? 'Contiene el ADN'
-            : nucleus > 0
-              ? 'Forma su envoltura'
-              : 'ADN sin envoltura',
-        color: violet,
+        point: anchor(wall),
+        restingPoint: resting(0, -0.8),
+        name: 'Tabique',
+        note: 'Separa el citoplasma',
+        color: '#c8f6b0',
       })
-    if (route) {
-      const site = metabolism(c, skin, t, photo, active)
-      if (!s.partner)
+    }
+    c.restore()
+    bilayer(c, skin, mint, t, lipids, false, side)
+    const gate = transport(c, skin, t, active, amber, released ? undefined : segregation)
+    if (!cycle?.selected || cycle.selected === index + 1) {
+      const copying = dna > 0 && dna < 1
+      if (side !== 1 || cycle?.selected)
         labels.push({
-          point: anchor(site),
-          restingPoint: resting(0.2, -0.65),
-          name: photo ? 'Pigmentos' : 'Enzimas',
-          note: photo ? 'Captan la luz' : 'Oxidan compuestos',
-          color: photo ? '#b8f589' : '#ffad75',
+          point: anchor(chrom),
+          name: copying ? 'Replicación' : dna === 1 && !released ? 'ADN duplicado' : 'Nucleoide',
+          note: copying
+            ? 'Se copia el ADN'
+            : dna === 1
+              ? 'Una copia por hija'
+              : 'ADN sin envoltura',
+          color: violet,
+        })
+      if ((side !== -1 || cycle?.selected) && reserve > 0.04 && (dna || cycle?.mode === 'reserve'))
+        labels.push({
+          point: anchor(granules),
+          restingPoint: resting(side ? 0 : 0.68, 0.53),
+          name: 'Reserva',
+          note: 'Carbono almacenado',
+          color: amber,
+        })
+      if (!fission || (released && (side === 1 || cycle?.selected)))
+        labels.push({
+          point: anchor(gate),
+          restingPoint: resting(1, -0.48),
+          name: 'Membrana',
+          note: 'Regula el intercambio',
+          color: mint,
         })
     }
     c.restore()
-    bilayer(c, skin, pigment, t, lipids)
-    const gate = transport(c, skin, t, active, euk && nucleus < 1 ? violet : amber)
-    if (side !== -1)
-      labels.push({
-        point: anchor(gate),
-        restingPoint: resting(1, -0.48),
-        name: 'Membrana',
-        note: 'Regula el intercambio',
-        color: pigment,
-      })
-    c.restore()
   }
+  return labels
+}
+
+function player(c: Brush, s: Microbe, t: number, active: number): Label[] {
+  if (s.stage === '1A') return prokaryote(c, s, t, active)
+  const { player: p, route, stage, nucleus } = s
+  const speed = Math.min(1, Math.hypot(p.vx, p.vy) / 140)
+  const angle = p.angle + 0.054 * (1 - speed) * sin(1.63 * t)
+  const turn = Math.tanh((p.vx * sin(angle) - p.vy * cos(angle)) / 112)
+  const euk = stage === '1C',
+    photo = route === 'light'
+  const stretch = 1 + 0.05 * speed + 0.088 * s.pulse + 0.024 * sin(3.1 * t)
+  const ax = p.r * (euk ? 1.09 : 1.27) * stretch
+  const ay = (p.r * (euk ? 0.91 : 0.764)) / stretch
+  const pigment = euk ? mint : route ? (photo ? '#9fe6bb' : '#f2b289') : mint
+  const labels: Label[] = []
+  c.save()
+  c.translate(p.x, p.y)
+  c.rotate(angle)
+  const skin = surface(ax, ay, t, turn, 0, euk)
+  const anchor = (v: Vec) => world(v, p, angle)
+  const resting = (x: number, y: number) => world({ x: x * p.r, y: y * p.r }, p, p.angle)
+  swimFilament(c, skin.points[count / 2], p.r * 2.34, t, turn, false)
+  c.fillStyle = euk ? '#104953eb' : route === 'mineral' ? '#254649ef' : '#104a49ec'
+  c.fill(skin.hull)
+  c.lineWidth = 2
+  c.strokeStyle = '#1c5d60'
+  c.stroke(skin.hull)
+  c.save()
+  c.clip(skin.hull)
+  cytoplasm(c, skin, t, s.reserve, false)
+  // The nucleus moves aside to make room for the incoming symbiont.
+  const bearing = s.partner ? Math.atan2(s.partner.y - p.y, s.partner.x - p.x) - angle : 0
+  const offset = -16 * ease((s.bond - 0.64) / 0.36)
+  const chrom = chromosome(
+    c,
+    offset * cos(bearing),
+    euk ? 1.12 : 0.92,
+    t,
+    nucleus,
+    offset * sin(bearing),
+  )
+  labels.push({
+    point: anchor(chrom),
+    name: euk && nucleus > 0 ? 'Núcleo' : 'Nucleoide',
+    note:
+      nucleus >= 1 ? 'Contiene el ADN' : nucleus > 0 ? 'Forma su envoltura' : 'ADN sin envoltura',
+    color: violet,
+  })
+  if (route) {
+    const site = metabolism(c, skin, t, photo, active)
+    if (!s.partner)
+      labels.push({
+        point: anchor(site),
+        restingPoint: resting(0.2, -0.65),
+        name: photo ? 'Pigmentos' : 'Enzimas',
+        note: photo ? 'Captan la luz' : 'Oxidan compuestos',
+        color: photo ? '#b8f589' : '#ffad75',
+      })
+  }
+  c.restore()
+  bilayer(c, skin, pigment, t, Math.round(1.87 * p.r))
+  const gate = transport(c, skin, t, active, euk && nucleus < 1 ? violet : amber)
+  labels.push({
+    point: anchor(gate),
+    restingPoint: resting(1, -0.48),
+    name: 'Membrana',
+    note: 'Regula el intercambio',
+    color: pigment,
+  })
   c.restore()
   if (s.partner) {
     partner(c, s.partner, t, s.bond)
@@ -400,9 +527,11 @@ export function drawMicrobe(
   ctx.save()
   ctx.save()
   if (observing) ctx.globalAlpha *= 0.55
+  if (state.stage === '1A' && state.cycle) divisionWater(ctx, state, time, observing)
   const active = drawHabitat(ctx, state, time)
   ctx.restore()
   const labels = player(ctx, state, time, active)
   if (observing) annotateMicrobe(ctx, state.player, labels)
+  if (state.stage === '1A') daughterNumbers(ctx, state)
   ctx.restore()
 }

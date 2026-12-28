@@ -1,3 +1,4 @@
+import { canDivide } from '../src/campaign/microbe.ts'
 import { cloudPosition, goal, legs } from '../src/campaign/channel.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -33,6 +34,12 @@ const idle = { x: 0, y: 0, feed: false, dash: false, aim: null }
 
 // Follow the closest visible resource, resampling the pointer at 10 Hz.
 function navigate(s: Early, frame: number, choice: 1 | 2): EarlyInput {
+  if (s.stage === '0A' && s.bonds === 6) return idle
+  if (s.stage === '1A' && s.cycle) {
+    if (s.cycle.daughters.length === 2) return { ...idle, choice }
+    if (s.fission) return idle
+    if (canDivide(s)) return { ...idle, divide: true }
+  }
   if (s.stage === '0B' && s.channel?.membrane) {
     const ch = s.channel
     const near = ch.travel >= legs[ch.leg].duration

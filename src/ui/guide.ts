@@ -5,12 +5,11 @@ export const guide = {
   '0A': {
     name: 'Química prebiótica',
     verb: 'Atraer',
-    goal: 'Forma seis agregados estables.',
+    goal: 'Conserva seis agregados al soltar el campo.',
     detail:
-      'Mueve el campo con WASD. Mantén E para reunir cuatro partículas turquesa y cuatro ámbar. Sigue atrayéndolas hasta que se unan. Si falta un color, busca otro grupo.',
+      'Reúne grupos de ocho motas con E. Para favorecer un color, mantén el clic sobre él. En la corriente llegan más motas. En el remanso inferior se estabilizan antes. Al llegar a seis grupos, suelta el campo durante cuatro segundos.',
     result: 'Seis agregados estables',
-    bridge:
-      'Los agregados quedan dentro de una vesícula. Completa la membrana para conservar su contenido.',
+    bridge: 'Tu mezcla pasa a la vesícula. Pulsa V para observarla antes de avanzar.',
   },
   '0B': {
     name: 'Protocélula',
@@ -19,24 +18,23 @@ export const guide = {
     detail:
       'Guía la abertura hacia los lípidos turquesa o los agregados violetas que se escapen. Mantén E para atraerlos. Con 20 segmentos, elige membrana. Llena la reserva en la nube ámbar y llega a cada círculo con el mínimo indicado. Espacio reduce las pérdidas.',
     result: 'Travesía completa',
-    bridge:
-      'Tu reserva ayudará a la primera célula a crecer. Abre el cuaderno para comparar membranas.',
+    bridge: 'Pulsa N para comparar membranas o Enter para llevar la reserva a la primera célula.',
   },
   '1A': {
     name: 'Célula procariota',
     verb: 'Absorber',
-    goal: 'Crece hasta la primera fisión.',
+    goal: 'Reparte el ADN y elige una hija.',
     detail:
-      'Roza las nubes ámbar para recoger nutrientes. Mantén E para acelerar la absorción. Al acumular 100 de biomasa, la célula se divide y sigues a una hija.',
+      'Absorbe carbono con E. Usa 1 para crecer y 2 para guardar carbono y recuperar energía. La copia del ADN empieza con 55 de biomasa. Tras el reparto necesitas 100 de biomasa, 2 de reserva y 40 de energía. Pulsa F en un refugio o en agua tranquila. Elige una hija con 1, 2 o un clic.',
     result: 'Primera fisión',
-    bridge: 'La célula se ha dividido. Una hija podrá aprovechar una nueva fuente de energía.',
+    bridge: 'Tu hija conserva una copia del ADN y su parte de la reserva.',
   },
   '1B': {
     name: 'Especialización metabólica',
     verb: 'Captar',
     goal: 'Elige una fuente de energía y aprovéchala.',
     detail:
-      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E o el clic sobre una fuente activa para especializarte. La luz también recupera energía al descansar.',
+      'Elige luz o minerales. Sigue los parches de luz móviles o viaja entre fuentes minerales que emiten pulsos. Mantén E o el clic sobre una fuente activa para especializarte. La luz también recupera energía al descansar. Al nadar con menos de 20 de energía usas el carbono heredado.',
     result: 'Metabolismo especializado',
     bridge:
       'Tu linaje conserva esta vía de obtención de energía. Ahora podrás incorporar nuevas estructuras.',

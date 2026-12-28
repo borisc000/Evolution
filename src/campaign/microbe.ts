@@ -1,5 +1,32 @@
 import type { Vec } from '../sim/world.ts'
 import type { EarlyInput, EarlyState, MicrobeId, Readout, Route } from './types.ts'
+import {
+  canDivide,
+  currentAt,
+  cycleReadout,
+  maxReserve,
+  respire,
+  tickCycle,
+  tickFission,
+  type Cycle,
+} from './cycle.ts'
+
+export {
+  canDivide,
+  currentAt,
+  daughterCenters,
+  enableCycle,
+  maxReserve,
+  minEnergy,
+  minReserve,
+  shelterAt,
+  shelters,
+  tideAt,
+  tideIn,
+  validCycle,
+  type Cycle,
+  type Daughter,
+} from './cycle.ts'
 
 export interface Swimmer extends Vec {
   vx: number
@@ -33,6 +60,7 @@ export type Microbe = EarlyState & {
   active: boolean
   pulse: number
   fission: number
+  cycle?: Cycle
   nucleus: number
   bond: number
   partner: Swimmer | null
@@ -145,6 +173,14 @@ export function createMicrobe(
     cooldown: 0,
   }
   if (stage === '1B') {
+    const cycle = previous?.cycle
+    if (cycle?.selected) {
+      const daughter = cycle.daughters[cycle.selected - 1]
+      const { x, y, angle, energy, reserve } = daughter
+      Object.assign(s.player, { x, y, angle })
+      s.energy = energy
+      s.reserve = reserve
+    }
     if (route) selectRoute(s, route)
   } else {
     const start =
@@ -206,15 +242,21 @@ function swim(s: Microbe, input: EarlyInput) {
     p.vy += 510 * Math.sin(angle)
   }
   const speed = (s.energy > 5 ? 140 : 110) / Math.max(1, amount)
-  p.vx += (speed * dx - p.vx) * 7 * DT
-  p.vy += (speed * dy - p.vy) * 7 * DT
+  const flow = s.cycle ? currentAt(p, s.time) : null
+  p.vx += (speed * dx + (flow?.x ?? 0) - p.vx) * 7 * DT
+  p.vy += (speed * dy + (flow?.y ?? 0) - p.vy) * 7 * DT
   p.x = clamp(p.x + p.vx * DT, p.r - X, X - p.r)
   p.y = clamp(p.y + p.vy * DT, p.r - Y, Y - p.r)
 
+  if (s.cycle) {
+    s.energy = Math.max(0, s.energy - DT * (moving ? 1.2 : 0.58))
+    return
+  }
   // Basal recovery keeps resources accessible even after repeated boosts.
   // The inherited light route replenishes reserves more quickly at rest.
   const resting = s.route === 'light' ? 3 : 1.4
   s.energy = clamp(s.energy + DT * (moving ? -1.65 : resting), 0, 100)
+  if (s.stage === '1B' && moving && s.reserve > 0 && s.energy < 20) respire(s, 20, 0.15)
 }
 
 function approach(p: Swimmer | Cloud, dx: number, dy: number) {
@@ -224,7 +266,7 @@ function approach(p: Swimmer | Cloud, dx: number, dy: number) {
   p.y = clamp(p.y + p.vy * DT, -Y + p.r, Y - p.r)
 }
 
-function gather(s: Microbe, input: EarlyInput) {
+function gather(s: Microbe, input: EarlyInput, canAbsorb = true) {
   const prokaryote = s.stage === '1A'
   const p = s.player
   let best = Infinity
@@ -234,7 +276,9 @@ function gather(s: Microbe, input: EarlyInput) {
     const t = s.time * 0.7 + f.id * 2.4
     const vx = Math.sin(t) * 9 + Math.cos(t * 1.8) * 3
     const vy = Math.cos(t) * 11 + Math.sin(t * 0.7) * 2
-    approach(f, vx, vy)
+    const flow = s.cycle ? currentAt(f, s.time) : null
+    approach(f, vx + (flow?.x ?? 0), vy + (flow?.y ?? 0))
+    if (!canAbsorb || (s.cycle && s.reserve >= maxReserve)) continue
     const d = distance(p, f)
     // Hold on through small oscillations of an already contacted cloud.
     const reach = p.r + f.r + (input.feed ? (f.id === last ? 38 : 26) : 0)
@@ -247,10 +291,19 @@ function gather(s: Microbe, input: EarlyInput) {
   }
   s.target = selected?.id ?? null
   if (!selected) return
-  const rate = prokaryote ? (input.feed ? 0.9 : 0.29) : activeRate(s) / 3.6
+  const rate = s.cycle
+    ? input.feed
+      ? 0.26
+      : 0.06
+    : prokaryote
+      ? input.feed
+        ? 0.9
+        : 0.29
+      : activeRate(s) / 3.6
   // Take the final, nearly invisible grains in the last bite so that a
   // partially cleared precursor can never become an invisible objective.
-  const uptake = selected.remaining <= rate * DT + 0.025 ? selected.remaining : rate * DT
+  const bite = selected.remaining <= rate * DT + 0.025 ? selected.remaining : rate * DT
+  const uptake = s.cycle ? Math.min(bite, maxReserve - s.reserve) : bite
   selected.remaining -= uptake
   if (prokaryote) {
     s.reserve += uptake
@@ -373,12 +426,27 @@ function symbiosis(s: Microbe, input: EarlyInput) {
 
 export function tickMicrobe(s: Microbe, input: EarlyInput): void {
   if (s.complete) return
+  if (s.cycle?.daughters.length) {
+    if (input.choice) {
+      s.cycle.selected = input.choice
+      s.complete = true
+    }
+    return
+  }
   if (s.stage === '1B' && !s.route) {
     if (!input.choice) return
     selectRoute(s, input.choice === 1 ? 'light' : 'mineral')
   }
   s.time += DT
   s.active = input.feed
+  if (s.cycle) {
+    const splitting = s.fission > 0 || (input.divide && canDivide(s))
+    if (!splitting) swim(s, input)
+    gather(s, input, !splitting)
+    if (splitting) tickFission(s)
+    else tickCycle(s, input, activeRate(s))
+    return
+  }
   if (s.fission === 0) swim(s, input)
   if (s.stage === '1A') divide(s, input)
   else if (s.stage === '1B') specialize(s, input)
@@ -386,6 +454,7 @@ export function tickMicrobe(s: Microbe, input: EarlyInput): void {
 }
 
 export function microbeReadout(s: Microbe): Readout {
+  if (s.cycle) return cycleReadout(s)
   const energy = { name: 'Energía', value: s.energy, max: 100 }
   if (s.stage === '1A') {
     return {

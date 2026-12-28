@@ -1,13 +1,27 @@
 import type { Channel } from './channel.ts'
+import {
+  aggregateSize,
+  aggregates,
+  assemble,
+  assemblyReadout,
+  inheritanceOf,
+  type Assembly,
+  type Inheritance,
+} from './assembly.ts'
+export {
+  aggregateSize,
+  aggregates,
+  enableAssembly,
+  inheritanceOf,
+  validAssembly,
+} from './assembly.ts'
 import type { Vec } from '../sim/world.ts'
 import type { EarlyInput, EarlyState, OriginId, Readout } from './types.ts'
 
 const dt = 1 / 60
 const tau = 2 * Math.PI
 const { cos, sin, hypot } = Math
-export const aggregates = 6
-export const partsPerColor = 4
-export const aggregateSize = partsPerColor * 2
+export const partsPerColor = aggregateSize / 2
 export const sectors = 20
 export const cargo = 10
 const initialSectors = 6
@@ -53,6 +67,8 @@ export type Origin = EarlyState & {
   held: number
   wall: { r: number; v: number }[]
   aperture?: Aperture
+  assembly?: Assembly
+  inheritance?: Inheritance
   channel?: Channel
 }
 
@@ -100,15 +116,19 @@ export function createOrigin(stage: OriginId, seed: number, previous?: Origin): 
       : [],
   }
   if (proto) {
-    // The products of 0A become the interior of the vesicle. Six short
-    // membrane segments are already attached when the new view opens.
+    // Preserve each molecule's kind and displacement from the field. The
+    // observed mixture sets the initial supply of membrane segments.
     const products = previous?.motes.filter((p) => p.phase === 'bond') ?? []
+    if (previous?.assembly && products.length === aggregateSize * aggregates) {
+      s.inheritance = inheritanceOf(previous)
+      s.lipids = s.inheritance.segments
+    }
     for (let slot = 0; slot < aggregates * aggregateSize; ++slot) {
       const p = products.find((p) => p.slot === slot)
       add(
         player.x + (p && previous ? p.x - previous.player.x : 0),
         player.y + (p && previous ? p.y - previous.player.y : 0),
-        slot % 2 ? 'amber' : 'mint',
+        p?.kind ?? (slot % 2 ? 'amber' : 'mint'),
         'bond',
         slot,
       )
@@ -233,6 +253,11 @@ function interact(free: Mote[]) {
 }
 
 export function wanted(s: Origin) {
+  if (s.assembly) {
+    const counts = loose(s)
+    const open = s.bonds < aggregates && counts.mint + counts.amber < aggregateSize
+    return { mint: open, amber: open }
+  }
   if (s.channel) return { mint: s.lipids < sectors, amber: false }
   if (s.stage === '0B') return { mint: s.lipids < sectors, amber: s.nutrients < cargo }
   const counts = loose(s)
@@ -372,7 +397,7 @@ function initAperture(s: Origin): Aperture {
     .filter((p) => p.phase === 'wall')
     .sort((a, b) => sectorAngle(a.slot) - sectorAngle(b.slot))
     .forEach((p, i) => (p.slot = i))
-  return { heading: 0, groups, previous: originFocus(s) }
+  return { heading: openingAngle(s), groups, previous: originFocus(s) }
 }
 
 export function insideCount(s: Origin) {
@@ -382,7 +407,7 @@ export function insideCount(s: Origin) {
 // The same moving arc drives the drawing, containment and microscope.
 export function openingAngle(s: Origin) {
   const a = s.aperture
-  if (!a) return 0
+  if (!a) return s.lipids % 2 ? -sectorWidth / 2 : 0
   const grown = a.growth ? a.growth.side * a.growth.fraction : 0
   return turn(a.heading - (grown * sectorWidth) / 2)
 }
@@ -619,6 +644,12 @@ export function tickOrigin(s: Origin, input: EarlyInput) {
   if (s.complete) return
   s.time += dt
   steer(s, input)
+  if (s.assembly) {
+    const free = s.motes.filter((p) => p.phase === 'free')
+    interact(free)
+    assemble(s, free, reach(s))
+    return
+  }
   if (s.channel) {
     steerOpening(s, input)
     drift(s)
@@ -632,6 +663,7 @@ export function tickOrigin(s: Origin, input: EarlyInput) {
 }
 
 export function originReadout(s: Origin): Readout {
+  if (s.assembly) return assemblyReadout(s)
   if (s.stage === '0A') {
     const { mint, amber } = loose(s)
     const full = mint + amber === aggregateSize

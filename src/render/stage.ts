@@ -1,5 +1,6 @@
 import * as T from 'three'
-import type { Early } from '../campaign/index.ts'
+import type { Early, Simulation } from '../campaign/index.ts'
+import { boundary, landmark, passageCopy, passagePose, type CameraPose } from './passage.ts'
 import { precursors } from './precursors.ts'
 import { water } from './water.ts'
 import { tracers } from './tracers.ts'
@@ -249,7 +250,13 @@ export function microscope(canvas: HTMLCanvasElement) {
     initial = false
     early.draw(renderer, camera, ctx, game, time, observing, scale, width, height)
   }
-  function render(w: World, dt: number, started: boolean, observing: boolean) {
+  function render(
+    w: World,
+    dt: number,
+    started: boolean,
+    observing: boolean,
+    poseOverride?: CameraPose,
+  ) {
     // Adapt only the pixel buffer on slower GPUs. World units, time and HUD stay independent.
     if (started && dt > 0) {
       frameTime += dt
@@ -282,7 +289,7 @@ export function microscope(canvas: HTMLCanvasElement) {
       zoom,
       13,
     )
-    scale = Math.min(height / 660, width / 890) * zoom
+    scale = poseOverride?.scale ?? Math.min(height / 660, width / 890) * zoom
     const spanX = width / scale,
       spanY = height / scale
     const c = w.player
@@ -295,8 +302,8 @@ export function microscope(canvas: HTMLCanvasElement) {
       maxX,
     )
     const goalY = clamp(c.y + follow * (-23 * offset + (reduced ? 0 : c.vy * 0.12)), -maxY, maxY)
-    x = initial ? goalX : damp(goalX, x, 7)
-    y = initial ? goalY : damp(goalY, y, 7)
+    x = poseOverride?.x ?? (initial ? goalX : damp(goalX, x, 7))
+    y = poseOverride?.y ?? (initial ? goalY : damp(goalY, y, 7))
     initial = false
     project(spanX, spanY)
     backdrop(x, y, spanX, spanY, time)
@@ -307,7 +314,85 @@ export function microscope(canvas: HTMLCanvasElement) {
     renderer.render(scene, camera)
     mark(w, pose, started)
   }
+  // Re-render each side at its own optical scale. Only the overlap
+  // needs two passes. Neither simulation advances during the change.
+  function passage(from: Early, to: Simulation, observing: boolean) {
+    const copy = passageCopy(from, to)
+    const old = landmark(from),
+      next = landmark(to)
+    const base = scale / Math.min(height / 735, width / 930)
+    const start = { x, y }
+    const buffer = document.createElement('canvas')
+    const composite = buffer.getContext('2d')!
+    const late = to.stage === '1D'
+    if (late) {
+      scope = Number(observing)
+      offset = 1
+      magnification = clamp(magnification, 0.54, 1.42)
+      zoom = observing
+        ? observationZoom * (1 - 0.14 * Math.sin(to.world.player.angle) ** 6)
+        : magnification
+    } else zoom = observing ? closeUp : magnification
+    function draw(game: Simulation, pose: CameraPose, labels: boolean) {
+      x = pose.x
+      y = pose.y
+      scale = pose.scale
+      if (game.stage === '1D') render(game.world, 0, false, labels, pose)
+      else {
+        project(width / scale, height / scale)
+        early.draw(renderer, camera, ctx, game, time, labels, scale, width, height)
+      }
+    }
+    return {
+      ...copy,
+      reduced,
+      duration: reduced ? 0.32 : copy.duration,
+      render(t: number, dt: number) {
+        time += observing ? dt * 0.5 : dt
+        const unit = Math.min(height / 735, width / 930)
+        const follow = observing ? 1 : T.MathUtils.smoothstep(zoom, 1, 1.45)
+        const endScale = late ? Math.min(height / 660, width / 890) * zoom : unit * zoom
+        const end = late
+          ? {
+              x: next.x + (1 - scope) * Math.min(140, (width / endScale) * 0.104),
+              y: next.y - 23 * (1 - scope),
+              scale: endScale,
+            }
+          : { x: next.x * follow, y: next.y * follow, scale: endScale }
+        const frame = passagePose(
+          old,
+          next,
+          { ...start, scale: unit * base },
+          end,
+          width,
+          height,
+          t,
+          reduced,
+        )
+        if (frame.fade < 1) draw(from, frame.outgoing, observing && t < 0.08)
+        if (frame.fade > 0 && frame.fade < 1) {
+          if (buffer.width !== lens.width || buffer.height !== lens.height) {
+            buffer.width = lens.width
+            buffer.height = lens.height
+          }
+          // WebGL's default buffer must be read in the same animation frame.
+          composite.drawImage(canvas, 0, 0, buffer.width, buffer.height)
+          composite.drawImage(lens, 0, 0)
+        }
+        if (frame.fade > 0) draw(to, frame.incoming, observing && t > 0.93)
+        if (frame.fade > 0 && frame.fade < 1) {
+          ctx.save()
+          ctx.globalAlpha = 1 - frame.fade
+          ctx.drawImage(buffer, 0, 0, width, height)
+          ctx.restore()
+        }
+        if (!reduced) boundary(ctx, frame.focus, from, to, t)
+        initial = false
+      },
+    }
+  }
   return {
+    passage,
     render,
     renderEarly,
     zoomBy: (mult: number, observing: boolean, precursor = false) => {

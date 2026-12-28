@@ -5,7 +5,7 @@ export const fieldNotes = {
     title: 'Autoensamblaje',
     fact: 'En el agua, algunas moléculas se agrupan espontáneamente. Aún se investiga qué papel tuvieron esos grupos en el origen de la vida.',
     model:
-      'Aquí estabilizas cada agregado con cuatro partículas turquesa y cuatro ámbar. Esa proporción es una regla del juego.',
+      'El campo y los colores son herramientas de juego. Con 12 motas de cada color empiezas 0B con siete segmentos. Con 20 de cada color, con ocho.',
   },
   '0B': {
     title: 'Permeabilidad selectiva',
@@ -17,7 +17,7 @@ export const fieldNotes = {
     title: 'Fisión binaria',
     fact: 'Muchas bacterias crecen, copian su ADN y se dividen. Cada célula hija recibe una copia del cromosoma.',
     model:
-      'Las nubes ámbar alimentan tu crecimiento. En el juego, la división comienza automáticamente al reunir 100 unidades de biomasa.',
+      'La corriente frena el cierre del tabique. Una hija recibe más energía y la otra, más carbono. Las proporciones y los tiempos son reglas del juego.',
   },
   '1B': {
     title: 'Fuentes de energía',
